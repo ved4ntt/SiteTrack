@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "labour-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": { "ENVIRONMENT": "production" },
+  "secrets": { "required": ["JWT_SECRET"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "labour-db",
+      "database_id": "db26e7cc-bbe1-42ae-969a-c0b612f46275",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["17 21 * * *"] }
+}
