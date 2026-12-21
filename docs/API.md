@@ -1,35 +1,18 @@
-# API (milestone 0)
 
-Base URL (live): `https://labour-api.lazydevs.workers.dev`. JSON everywhere. Errors look like
-`{ "error": { "code": "...", "message": "...", "details": {...} } }`. Every response carries `Cache-Control: no-store`.
-Authenticated routes need `Authorization: Bearer <access_token>`. Money is always integer paise (from milestone 3).
-Create-requests accept an `Idempotency-Key` header (8-100 characters) so a retry never creates a duplicate.
-
-## Public
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/health` | Is the service up |
-| POST | `/v1/auth/claim` | Join with an invite code. New person: `{code, display_name, language?, device:{label, platform, app_version?}}` -> 201 with tokens. Already signed in (send the token): `{code}` -> 200 with updated memberships |
-| POST | `/v1/auth/refresh` | `{device_id, refresh_token}` -> new access token (and a new refresh token about once a week) |
-| POST | `/v1/auth/web-codes/redeem` | Computer: `{code, device:{label}}` -> 201 with a browser session |
-| POST | `/v1/platform/orgs` | Platform owner only (needs the admin secret; switched off while no secret is set): `{name}` -> org id + owner invite code |
-
-## Signed in
-| Method | Path | Purpose |
-|---|---|---|
-| GET / PATCH | `/v1/auth/me` | Profile and memberships; change own name/language |
-| POST | `/v1/auth/logout` | Sign this device out |
-| POST | `/v1/auth/web-codes` | Phone: make a 5-minute code to sign in on a computer |
-| GET / DELETE | `/v1/auth/devices`, `/v1/auth/devices/:id` | See and revoke signed-in devices |
-
-## Inside one organisation (`/v1/orgs/:orgId/...`, caller must be an active member, otherwise 404)
+## Milestone 1: workers, projects, sites, attendance (all under `/v1/orgs/:orgId`)
 | Method | Path | Needs permission | Purpose |
 |---|---|---|---|
-| GET | `/` | org.read | Organisation, my role, my permissions |
-| GET | `/members` | members.read | Staff list |
-| PATCH | `/members/:id` | members.manage | Change role or suspend; only over lower ranks, never the owner |
-| GET / POST | `/invites` | members.invite | List (never shows codes) / create (code shown once) |
-| DELETE | `/invites/:id` | members.invite | Revoke an unused invite |
-| GET | `/audit-log?limit&before` | audit.read | Append-only history, newest first |
+| GET | `/workers?status=active\|inactive\|all&q=&site_id=&after=&limit=` | workers.read | List (ordered by worker code; `next_after` for more). `q` searches name, code, phone |
+| GET | `/workers/:id` | workers.read | One worker |
+| POST | `/workers` | workers.write | `{full_name, phone?, skill?, notes?, joined_on?, site_id?}` -> 201, gets the next code (W-0001...). Phone is an Indian mobile number; `+91` and spaces are accepted |
+| POST | `/workers/bulk` | workers.write | `{workers:[{full_name, phone?, skill?}], site_id?}` up to 100; if one row is wrong nobody is added and the message names the row |
+| PATCH | `/workers/:id` | workers.write | Change fields; `status: active\|inactive`; `site_id` (or `null`) moves the worker |
+| GET / POST | `/projects` | projects.read / projects.write | `{name, client_name?, address?, start_date?, expected_end_date?}` |
+| GET / PATCH | `/projects/:id` | projects.read / projects.write | `status: active\|on_hold\|completed` |
+| GET / POST | `/sites?project_id=` | projects.read / projects.write | `{project_id, name, address?, latitude, longitude, radius_m? (30-1000, default 150)}` |
+| PATCH | `/sites/:id` | projects.write | Change name, spot, radius, `status: active\|closed` |
+| GET | `/attendance?date=YYYY-MM-DD&site_id=` | attendance.read | The register for one day: every active worker with their mark (or null) plus a summary |
+| PUT | `/attendance/:date` | attendance.mark | `{marks:[{worker_id, status: present\|half\|absent\|none, note?}], site_id?}` up to 100. `none` clears a mark. Only real changes are written. Rules: not a future date; a supervisor can change the last 30 days, a manager or above any day; locked days answer 409 |
+| GET | `/summary/today` | attendance.read | Counts for today (India date): present, half, absent, not marked, active projects and sites |
 
-Roles: owner, admin, manager, supervisor, accountant. Permissions per role: `apps/api/src/auth/permissions.ts`.
+New error codes: `site_not_found`, `worker_not_found`, `worker_inactive`, `attendance_locked`, `date_in_future`, `date_too_old`.

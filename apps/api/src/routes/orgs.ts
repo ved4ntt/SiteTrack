@@ -7,12 +7,16 @@ import { ApiError, badRequest, notFound, readJson, str } from "../lib/http";
 import { withIdempotency } from "../lib/idempotency";
 import { nowIso, uuidv7 } from "../lib/ids";
 import type { AppEnv } from "../types";
+import { workforceRoutes } from "./workforce";
 
 export const orgRoutes = new Hono<AppEnv>();
 
 // Every route below is inside one organisation. `requireOrg` proves the caller belongs to it,
 // and every query below filters by that organisation's id taken from the gate, never from the request body.
 orgRoutes.use("/:orgId/*", authenticate, requireOrg);
+
+// Workers, projects, sites and attendance live inside the same tenant gate.
+orgRoutes.route("/:orgId", workforceRoutes);
 
 orgRoutes.get("/:orgId", requirePermission("org.read"), (c) => {
   const org = c.get("org");
