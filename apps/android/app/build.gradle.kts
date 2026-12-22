@@ -4,6 +4,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The signing key is stored as plain text (sitetrack-keystore.b64) because Git ignores *.keystore files.
+// It is turned back into the real key file right here, before the build needs it.
+val signingKeyFile = file("sitetrack.keystore")
+val signingKeyText = file("sitetrack-keystore.b64")
+if (!signingKeyFile.exists() && signingKeyText.exists()) {
+    signingKeyFile.writeBytes(java.util.Base64.getMimeDecoder().decode(signingKeyText.readText()))
+}
+
 android {
     namespace = "app.sitetrack"
     compileSdk = 35
