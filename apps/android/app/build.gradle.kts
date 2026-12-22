@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,7 +11,7 @@ plugins {
 val signingKeyFile = file("sitetrack.keystore")
 val signingKeyText = file("sitetrack-keystore.b64")
 if (!signingKeyFile.exists() && signingKeyText.exists()) {
-    signingKeyFile.writeBytes(java.util.Base64.getMimeDecoder().decode(signingKeyText.readText()))
+    signingKeyFile.writeBytes(Base64.getMimeDecoder().decode(signingKeyText.readText()))
 }
 
 android {
