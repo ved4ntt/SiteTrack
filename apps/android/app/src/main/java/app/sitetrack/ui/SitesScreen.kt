@@ -142,7 +142,11 @@ fun SiteFormScreen(vm: AppViewModel) {
         Unit
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) fetchLocation() else loc = LocState.Failed
+        if (granted.values.any { it }) {
+            fetchLocation()
+        } else {
+            loc = LocState.Failed
+        }
     }
     val askLocation = {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

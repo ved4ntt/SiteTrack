@@ -242,7 +242,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _today.update { it.copy(loading = true, loadError = null) }
             try {
                 val path = "${base()}/attendance?date=${s.date}" + (s.siteId?.let { "&site_id=$it" } ?: "")
-                val rows = api.call("GET", path).getJSONArray("workers").mapObjects(AttendanceRow::from)
+                val rows = api.call("GET", path).getJSONArray("workers").mapObjects { AttendanceRow.from(it) }
                 _today.update { cur ->
                     if (cur.date != s.date || cur.siteId != s.siteId) cur else {
                         // Keep marks that are still being saved (or failed to save) instead of flipping them back.
@@ -345,7 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _workers.update { it.copy(loading = true, error = null) }
             try {
-                val list = api.call("GET", "${base()}/workers?status=all&limit=500").getJSONArray("workers").mapObjects(Worker::from)
+                val list = api.call("GET", "${base()}/workers?status=all&limit=500").getJSONArray("workers").mapObjects { Worker.from(it) }
                 _workers.value = WorkersState(workers = list)
             } catch (e: ApiException) {
                 _workers.update { it.copy(loading = false, error = e.toMsg()) }
@@ -418,8 +418,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _sites.update { it.copy(loading = true, error = null) }
             try {
-                val projects = api.call("GET", "${base()}/projects").getJSONArray("projects").mapObjects(Project::from)
-                val sites = api.call("GET", "${base()}/sites").getJSONArray("sites").mapObjects(SiteModel::from)
+                val projects = api.call("GET", "${base()}/projects").getJSONArray("projects").mapObjects { Project.from(it) }
+                val sites = api.call("GET", "${base()}/sites").getJSONArray("sites").mapObjects { SiteModel.from(it) }
                 _sites.value = SitesState(projects, sites)
             } catch (e: ApiException) {
                 _sites.update { it.copy(loading = false, error = e.toMsg()) }
@@ -474,7 +474,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _team.update { it.copy(loading = true) }
             try {
-                val list = api.call("GET", "${base()}/members").getJSONArray("members").mapObjects(Member::from)
+                val list = api.call("GET", "${base()}/members").getJSONArray("members").mapObjects { Member.from(it) }
                 _team.update { it.copy(members = list, loading = false) }
             } catch (e: ApiException) {
                 _team.update { it.copy(loading = false) }
@@ -519,7 +519,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val res = api.call("GET", "/v1/auth/devices")
                 currentDeviceId = res.optString("current_device_id", currentDeviceId ?: "")
-                _devices.value = res.getJSONArray("devices").mapObjects(DeviceRow::from)
+                _devices.value = res.getJSONArray("devices").mapObjects { DeviceRow.from(it) }
             } catch (e: ApiException) {
                 report(e)
             }
