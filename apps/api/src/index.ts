@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/http";
 import { authRoutes } from "./routes/auth";
+import { meRoutes } from "./routes/me";
+import { openSigninRoutes } from "./routes/open-signin";
 import { orgRoutes } from "./routes/orgs";
 import { platformRoutes } from "./routes/platform";
 import type { AppEnv } from "./types";
@@ -17,6 +19,8 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true, service: "labour-api", time: new Date().toISOString() }));
 
 app.route("/v1/auth", authRoutes);
+app.route("/v1/auth", openSigninRoutes);
+app.route("/v1/me", meRoutes);
 app.route("/v1/orgs", orgRoutes);
 app.route("/v1/platform", platformRoutes);
 

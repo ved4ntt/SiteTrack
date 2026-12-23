@@ -1,6 +1,8 @@
 package app.sitetrack
 
 import android.content.Context
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +22,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The top of every screen is dark, so the status bar always uses light icons.
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         vm.onLanguageChanged = { recreate() }
         setContent {
             SiteTrackTheme {

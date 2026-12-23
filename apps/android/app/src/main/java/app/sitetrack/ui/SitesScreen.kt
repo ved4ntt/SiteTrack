@@ -49,12 +49,11 @@ fun SitesScreen(vm: AppViewModel) {
             if (canWrite) TextAction(stringResource(R.string.new_project), { vm.go(Route.ProjectForm) }, tone = Tone.Kiln)
         }
         st.error?.let { Banner(msgText(it), Tone.Kiln, onClick = { vm.loadSites() }) }
-        Rule()
         if (st.projects.isEmpty()) {
             Hint(stringResource(if (st.loading) R.string.loading else R.string.no_projects))
         }
         st.projects.forEach { p ->
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().cardSurface().padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = AppText.heading, color = Site.colors.ink)
@@ -83,7 +82,6 @@ fun SitesScreen(vm: AppViewModel) {
                     Row { TextAction(stringResource(R.string.new_site), { vm.go(Route.SiteForm) }) }
                 }
             }
-            Rule()
         }
     }
 }

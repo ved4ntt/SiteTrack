@@ -16,3 +16,16 @@
 | GET | `/summary/today` | attendance.read | Counts for today (India date): present, half, absent, not marked, active projects and sites |
 
 New error codes: `site_not_found`, `worker_not_found`, `worker_inactive`, `attendance_locked`, `date_in_future`, `date_too_old`.
+
+## Testing sign-in (only while `OPEN_SIGNIN` is "true")
+`POST /v1/auth/open-signin` with `{ phone, display_name, as: "contractor"|"labour", business_name?, language, device }`.
+Returns the same session as `claim`. A contractor with no business gets one (`business_name_needed` if the name is missing).
+The phone number is **not verified**.
+
+## Worker's own side (signed in)
+- `GET /v1/me/work`: `{ today, phone, links: [{ org_id, org_name, worker_code, site, history (14 days, newest first) }] }`.
+- `POST /v1/me/checks` with `{ org_id, kind: "in"|"out", latitude, longitude, accuracy_m }`: returns `{ kind, at, inside, distance_m }`.
+  Inside = within the site radius, allowing up to 50 m of GPS error. An inside check-in marks the day present unless a mark already exists.
+  Outside attempts are saved for the supervisor and mark nothing. Errors: `not_linked`, `no_site`, `already_checked_in`, `not_checked_in`, `already_checked_out`.
+
+The register (`GET .../attendance`) also returns `self_in_at`, `self_in_inside`, `self_in_distance` per worker.

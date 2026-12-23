@@ -22,8 +22,8 @@ android {
         applicationId = "app.sitetrack"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // The live backend (Cloudflare Worker). Change here if it ever moves.
         buildConfigField("String", "API_BASE_URL", "\"https://labour-api.lazydevs.workers.dev\"")
     }
@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")

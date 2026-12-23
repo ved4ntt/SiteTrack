@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.sp
 import app.sitetrack.R
 
 /**
- * The palette has jobs: kiln-red is the single main action on a screen, green only means present or paid,
- * ochre only means waiting or needs attention. Everything else is ink on paper with grey ruled lines.
+ * Deep navy header, soft grey sheet, white rounded cards. Buttons are black pills. Indigo marks what is selected,
+ * green means present, orange means needs attention, red means absent or an error.
  */
 class SiteColors(
     val paper: Color,
@@ -28,15 +28,20 @@ class SiteColors(
     val ochre: Color,
     val rule: Color,
     val muted: Color,
+    val card: Color,
+    val night: Color,
+    val accent: Color,
 )
 
 private val LightSite = SiteColors(
-    paper = Color(0xFFF5F0E6), ink = Color(0xFF1C1B19), kiln = Color(0xFFB4421F), green = Color(0xFF2E6B3F),
-    ochre = Color(0xFF9A7314), rule = Color(0xFFCFC7B6), muted = Color(0xFF6B665B),
+    paper = Color(0xFFF2F3F7), ink = Color(0xFF12131A), kiln = Color(0xFFD93D32), green = Color(0xFF138A4B),
+    ochre = Color(0xFFE8620E), rule = Color(0xFFE1E3EC), muted = Color(0xFF6B6F82), card = Color(0xFFFFFFFF),
+    night = Color(0xFF171826), accent = Color(0xFF5257D6),
 )
 private val DarkSite = SiteColors(
-    paper = Color(0xFF1A1917), ink = Color(0xFFEDE7DA), kiln = Color(0xFFE0714A), green = Color(0xFF5BAE72),
-    ochre = Color(0xFFD9AE4A), rule = Color(0xFF3A3731), muted = Color(0xFFA29B8C),
+    paper = Color(0xFF0F1016), ink = Color(0xFFF1F2F7), kiln = Color(0xFFFF6B5E), green = Color(0xFF3CC77A),
+    ochre = Color(0xFFFF8A3D), rule = Color(0xFF2E3140), muted = Color(0xFF9A9EB2), card = Color(0xFF1B1D27),
+    night = Color(0xFF171826), accent = Color(0xFF9296FF),
 )
 
 val LocalSiteColors = staticCompositionLocalOf { LightSite }
@@ -59,8 +64,8 @@ object AppText {
     val body = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 25.sp)
     val bodyStrong = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp)
     val small = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp)
-    val label = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.2.sp)
-    val stamp = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp, letterSpacing = 0.8.sp)
+    val label = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp)
+    val stamp = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp)
     val button = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
     val figure = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp)
 }
@@ -78,13 +83,13 @@ fun SiteTrackTheme(content: @Composable () -> Unit) {
     val c = if (dark) DarkSite else LightSite
     val scheme = if (dark) {
         darkColorScheme(
-            primary = c.kiln, onPrimary = c.paper, background = c.paper, onBackground = c.ink, surface = c.paper, onSurface = c.ink,
-            surfaceVariant = c.paper, onSurfaceVariant = c.muted, outline = c.rule, outlineVariant = c.rule, error = c.kiln,
+            primary = c.accent, onPrimary = Color.White, background = c.paper, onBackground = c.ink, surface = c.card, onSurface = c.ink,
+            surfaceVariant = c.card, onSurfaceVariant = c.muted, outline = c.rule, outlineVariant = c.rule, error = c.kiln,
         )
     } else {
         lightColorScheme(
-            primary = c.kiln, onPrimary = c.paper, background = c.paper, onBackground = c.ink, surface = c.paper, onSurface = c.ink,
-            surfaceVariant = c.paper, onSurfaceVariant = c.muted, outline = c.rule, outlineVariant = c.rule, error = c.kiln,
+            primary = c.accent, onPrimary = Color.White, background = c.paper, onBackground = c.ink, surface = c.card, onSurface = c.ink,
+            surfaceVariant = c.card, onSurfaceVariant = c.muted, outline = c.rule, outlineVariant = c.rule, error = c.kiln,
         )
     }
     CompositionLocalProvider(LocalSiteColors provides c) {

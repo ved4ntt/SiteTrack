@@ -27,9 +27,14 @@ The backend runs on your free Cloudflare account. GitHub needs permission to pub
 3. On your phone, open that page in the browser (log in to GitHub if asked) and tap **SiteTrack.apk**. Android will ask to allow installs from your browser; allow it for this one install.
 4. Updating later: install the new `SiteTrack.apk` on top. Your data stays.
 
-## D. Create your business and sign in (3 minutes)
-The platform creates an organisation for each contractor. Tell me the business name and I will create it and give you the
-owner code. In the app: choose the language, tap **Continue**, type the code and your name.
+## D. Test the app (no code needed)
+1. Choose the language, then **Contractor**. Type your name, mobile number and a business name, then **Sign in**.
+2. **Sites**: tap **New project**, then **New site** while you are standing where you will test, using your current location.
+3. **Workers**: add a worker with a mobile number (your own is fine) and give them that site.
+4. **More** -> sign out. Sign in again as **Labour** with that same number.
+5. Press **Check in** and allow location. Then sign out, sign in as Contractor again, and look at **Today**.
+
+Use made-up data only: anyone who knows a phone number can sign in with it during testing.
 
 ## If something goes wrong
 Send me a screenshot or the red error text from the Actions tab. You never need to type commands.

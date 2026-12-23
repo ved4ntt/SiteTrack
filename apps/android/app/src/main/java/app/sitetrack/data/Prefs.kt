@@ -30,6 +30,19 @@ class Prefs(context: Context) {
         get() = sp.getString("org", null)
         set(v) { sp.edit().putString("org", v).apply() }
 
+    /** "contractor" or "labour": which side of the app this person chose when signing in. */
+    var role: String?
+        get() = sp.getString("role", null)
+        set(v) { sp.edit().putString("role", v).apply() }
+
+    var phone: String?
+        get() = sp.getString("phone", null)
+        set(v) { sp.edit().putString("phone", v).apply() }
+
+    var userName: String?
+        get() = sp.getString("name", null)
+        set(v) { sp.edit().putString("name", v).apply() }
+
     fun clearSession() {
         sp.edit().remove("access").remove("access_exp").remove("refresh").remove("device").remove("org").apply()
     }

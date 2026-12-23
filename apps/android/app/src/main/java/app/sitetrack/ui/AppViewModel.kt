@@ -17,6 +17,7 @@ import app.sitetrack.data.Prefs
 import app.sitetrack.data.Project
 import app.sitetrack.data.Site as SiteModel
 import app.sitetrack.data.Worker
+import app.sitetrack.data.WorkLink
 import app.sitetrack.data.mapObjects
 import app.sitetrack.data.nextMark
 import app.sitetrack.data.parseWorkerLines
@@ -61,6 +62,15 @@ data class SessionState(
     val access: OrgAccess? = null,
     val orgs: List<Membership> = emptyList(),
     val bootError: Msg? = null,
+    val role: String = "contractor",
+)
+
+data class WorkState(
+    val links: List<WorkLink> = emptyList(),
+    val orgId: String? = null,
+    val loading: Boolean = false,
+    val checking: Boolean = false,
+    val error: Msg? = null,
 )
 
 data class TodayState(
@@ -107,6 +117,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _sites = MutableStateFlow(SitesState())
     val sites: StateFlow<SitesState> = _sites
 
+    private val _work = MutableStateFlow(WorkState())
+    val work: StateFlow<WorkState> = _work
+
+    val phone: String get() = prefs.phone ?: ""
+    val lastName: String get() = prefs.userName ?: ""
+
     private val _team = MutableStateFlow(TeamState())
     val team: StateFlow<TeamState> = _team
 
@@ -133,6 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _today.value = TodayState(istToday())
                     _workers.value = WorkersState()
                     _sites.value = SitesState()
+                    _work.value = WorkState()
                 }
             }
         }
@@ -144,7 +161,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun ApiException.toMsg(): Msg = when {
         status == 0 -> Msg.Res(R.string.err_network)
         code == "session_expired" -> Msg.Res(R.string.err_session)
-        code == "code_invalid" -> Msg.Res(R.string.err_code_invalid)
+        code == "business_name_needed" -> Msg.Res(R.string.err_business_needed)
+        code == "not_linked" -> Msg.Res(R.string.not_linked_title)
+        code == "no_site" -> Msg.Res(R.string.no_site_yet)
+        code == "already_checked_in" -> Msg.Res(R.string.err_already_in)
+        code == "already_checked_out" -> Msg.Res(R.string.err_already_out)
+        code == "not_checked_in" -> Msg.Res(R.string.err_check_in_first)
         code == "forbidden" -> Msg.Res(R.string.err_no_permission)
         else -> Msg.Plain(message)
     }
@@ -176,6 +198,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val user = me.getJSONObject("user")
                 val orgs = me.getJSONArray("memberships").mapObjects { Membership(it.getString("org_id"), it.getString("org_name"), it.getString("role")) }
                 currentDeviceId = me.optString("device_id", prefs.deviceId ?: "")
+                val role = prefs.role ?: "contractor"
+                if (role == "labour") {
+                    _session.value = SessionState(Phase.SignedIn, user.getString("display_name"), user.optString("language", "en"), null, orgs, role = role)
+                    return@launch
+                }
                 val chosen = orgs.firstOrNull { it.orgId == prefs.orgId } ?: orgs.firstOrNull()
                 var access: OrgAccess? = null
                 if (chosen != null) {
@@ -193,19 +220,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun join(code: String, name: String) {
-        if (code.isBlank()) { showMessage(Msg.Res(R.string.err_code_missing)); return }
+    fun signIn(role: String, phone: String, name: String, business: String) {
         if (name.isBlank()) { showMessage(Msg.Res(R.string.err_name_missing)); return }
+        if (phone.count { it.isDigit() } < 10) { showMessage(Msg.Res(R.string.err_phone)); return }
         viewModelScope.launch {
             _busy.value = true
             try {
                 val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(60)
-                api.claim(code.trim(), name.trim(), prefs.language ?: "en", label)
+                prefs.role = role
+                prefs.phone = phone.trim()
+                prefs.userName = name.trim()
+                prefs.orgId = null
+                api.openSignIn(role, phone.trim(), name.trim(), business.trim(), prefs.language ?: "en", label)
                 loadMe()
             } catch (e: ApiException) {
                 report(e)
             } finally {
                 _busy.value = false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ labour: own work and check in / out
+
+    fun loadWork() {
+        viewModelScope.launch {
+            _work.update { it.copy(loading = true, error = null) }
+            try {
+                val links = api.call("GET", "/v1/me/work").getJSONArray("links").mapObjects { WorkLink.from(it) }
+                _work.update { cur ->
+                    val chosen = links.firstOrNull { it.orgId == cur.orgId } ?: links.firstOrNull()
+                    cur.copy(links = links, orgId = chosen?.orgId, loading = false)
+                }
+            } catch (e: ApiException) {
+                _work.update { it.copy(loading = false, error = e.toMsg()) }
+            }
+        }
+    }
+
+    fun selectWork(orgId: String) { _work.update { it.copy(orgId = orgId) } }
+
+    fun setChecking(on: Boolean) { _work.update { it.copy(checking = on) } }
+
+    fun check(kind: String, latitude: Double, longitude: Double, accuracy: Int) {
+        val org = _work.value.orgId ?: return
+        viewModelScope.launch {
+            _work.update { it.copy(checking = true) }
+            try {
+                val body = JSONObject().put("org_id", org).put("kind", kind)
+                    .put("latitude", latitude).put("longitude", longitude).put("accuracy_m", accuracy)
+                val res = api.call("POST", "/v1/me/checks", body)
+                if (!res.optBoolean("inside")) showMessage(Msg.Res(R.string.outside_saved, listOf(res.optInt("distance_m"))))
+                loadWork()
+            } catch (e: ApiException) {
+                report(e)
+            } finally {
+                _work.update { it.copy(checking = false) }
             }
         }
     }
@@ -265,6 +335,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (next.isAfter(istToday())) return
         _today.update { it.copy(date = next, rows = emptyList(), save = emptyMap()) }
         loadToday()
+    }
+
+    fun setDate(date: LocalDate) {
+        if (date == _today.value.date) return
+        changeDate(java.time.temporal.ChronoUnit.DAYS.between(_today.value.date, date))
     }
 
     fun filterSite(siteId: String?) {

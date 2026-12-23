@@ -20,3 +20,7 @@ fun roleLabel(role: String): String = stringResource(
         else -> R.string.role_accountant
     },
 )
+
+/** A server time shown as India clock time, such as 9:10 am. */
+fun istTime(iso: String, locale: java.util.Locale): String =
+    java.time.Instant.parse(iso).atZone(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", locale))

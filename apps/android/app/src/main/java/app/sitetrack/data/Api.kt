@@ -51,18 +51,19 @@ class Api(private val prefs: Prefs) {
         throw toException(raw)
     }
 
-    /** Join with an invite code. On success the session is stored and the phone is signed in. */
-    suspend fun claim(code: String, displayName: String, language: String, deviceLabel: String): JSONObject {
+    /** Testing sign-in: name and phone number, no code. On success the session is stored. */
+    suspend fun openSignIn(role: String, phone: String, displayName: String, businessName: String, language: String, deviceLabel: String) {
         val body = JSONObject()
-            .put("code", code)
+            .put("as", role)
+            .put("phone", phone)
             .put("display_name", displayName)
             .put("language", language)
             .put("device", JSONObject().put("label", deviceLabel).put("platform", "android").put("app_version", BuildConfig.VERSION_NAME))
-        val res = call("POST", "/v1/auth/claim", body, authed = false)
+        if (businessName.isNotBlank()) body.put("business_name", businessName)
+        val res = call("POST", "/v1/auth/open-signin", body, authed = false)
         saveTokens(res)
         prefs.deviceId = res.getString("device_id")
         _signedIn.value = true
-        return res
     }
 
     suspend fun signOut() {

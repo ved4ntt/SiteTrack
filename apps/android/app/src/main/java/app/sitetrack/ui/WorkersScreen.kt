@@ -56,14 +56,12 @@ fun WorkersScreen(vm: AppViewModel) {
             Row(Modifier.padding(horizontal = 16.dp)) { TextAction(stringResource(R.string.add_many), { vm.go(Route.WorkersPaste) }) }
         }
         st.error?.let { Banner(msgText(it), Tone.Kiln, onClick = { vm.loadWorkers() }) }
-        Rule()
         when {
             list.isEmpty() && st.loading -> Hint(stringResource(R.string.loading))
             list.isEmpty() && st.error == null -> Hint(stringResource(R.string.no_workers))
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(list, key = { it.id }) { w ->
                     WorkerLine(w, onClick = if (canWrite) ({ vm.go(Route.WorkerForm(w)) }) else null)
-                    Rule(Modifier.padding(horizontal = 20.dp))
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
@@ -75,11 +73,15 @@ fun WorkersScreen(vm: AppViewModel) {
 private fun WorkerLine(w: Worker, onClick: (() -> Unit)?) {
     Row(
         Modifier
+            .padding(horizontal = 16.dp, vertical = 5.dp)
             .fillMaxWidth()
+            .cardSurface()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Avatar(w.name)
+        RowSpacer()
         Column(Modifier.weight(1f)) {
             Text(w.name, style = AppText.bodyStrong, color = if (w.active) Site.colors.ink else Site.colors.muted)
             Text(listOfNotNull(w.code, w.skill).joinToString(" · "), style = AppText.small, color = Site.colors.muted)

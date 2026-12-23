@@ -55,10 +55,7 @@ fun MoreScreen(vm: AppViewModel) {
                 session.orgs.forEach { o -> Choice(o.orgName, o.orgId == access.orgId, { vm.selectOrg(o.orgId) }) }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Rule()
-
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().cardSurface().padding(18.dp)) {
             SectionLabel(stringResource(R.string.language_title))
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -66,15 +63,8 @@ fun MoreScreen(vm: AppViewModel) {
                 Choice(stringResource(R.string.lang_english), !isHindi, { if (isHindi) vm.setLanguage("en") }, Modifier.weight(1f))
             }
         }
-        Rule()
-        if (access.can("members.read") || access.can("members.invite")) {
-            NavRow(stringResource(R.string.team_title)) { vm.go(Route.Team) }
-            Rule()
-        }
-        NavRow(stringResource(R.string.web_title)) { vm.go(Route.WebCode) }
-        Rule()
+        // Team invites and computer sign-in use codes; their entries are hidden until there is somewhere to type one.
         NavRow(stringResource(R.string.devices_title)) { vm.go(Route.Devices) }
-        Rule()
 
         Column(Modifier.padding(20.dp)) {
             GhostButton(stringResource(R.string.sign_out), { confirmSignOut = true }, Modifier.fillMaxWidth())
@@ -86,7 +76,7 @@ fun MoreScreen(vm: AppViewModel) {
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            containerColor = Site.colors.paper,
+            containerColor = Site.colors.card,
             text = { Text(stringResource(R.string.sign_out_confirm), style = AppText.body, color = Site.colors.ink) },
             confirmButton = { TextAction(stringResource(R.string.sign_out_device), { confirmSignOut = false; vm.signOut() }, tone = Tone.Kiln) },
             dismissButton = { TextAction(stringResource(R.string.cancel), { confirmSignOut = false }) },
@@ -97,7 +87,7 @@ fun MoreScreen(vm: AppViewModel) {
 @Composable
 private fun NavRow(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().cardSurface().clickable(onClick = onClick).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = AppText.bodyStrong, color = Site.colors.ink, modifier = Modifier.weight(1f))

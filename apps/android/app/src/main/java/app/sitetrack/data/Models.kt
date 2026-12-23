@@ -75,11 +75,15 @@ data class AttendanceRow(
     val mark: String?,
     val locked: Boolean,
     val markedBy: String?,
+    val selfInAt: String?,
+    val selfInInside: Boolean,
+    val selfInDistance: Int,
 ) {
     companion object {
         fun from(o: JSONObject) = AttendanceRow(
             o.getString("id"), o.getString("worker_code"), o.getString("full_name"), o.str("skill"),
             o.str("mark"), o.str("locked_at") != null, o.str("marked_by"),
+            o.str("self_in_at"), o.int("self_in_inside") == 1, o.int("self_in_distance"),
         )
     }
 }
@@ -93,6 +97,34 @@ data class Member(val id: String, val name: String, val role: String, val status
 data class DeviceRow(val id: String, val label: String, val platform: String) {
     companion object {
         fun from(o: JSONObject) = DeviceRow(o.getString("id"), o.getString("label"), o.getString("platform"))
+    }
+}
+
+data class Check(val at: String, val inside: Boolean, val distanceM: Int) {
+    companion object {
+        fun from(o: JSONObject) = Check(o.getString("at"), o.bool("inside"), o.int("distance_m"))
+    }
+}
+
+data class WorkDay(val date: String, val mark: String?, val checkIn: Check?, val checkOut: Check?) {
+    companion object {
+        fun from(o: JSONObject) = WorkDay(
+            o.getString("date"), o.str("mark"),
+            o.optJSONObject("in")?.let { Check.from(it) }, o.optJSONObject("out")?.let { Check.from(it) },
+        )
+    }
+}
+
+data class WorkSite(val name: String, val latitude: Double, val longitude: Double, val radiusM: Int)
+
+/** One contractor this worker works for. `history` is newest first and starts with today. */
+data class WorkLink(val orgId: String, val orgName: String, val workerCode: String, val site: WorkSite?, val history: List<WorkDay>) {
+    companion object {
+        fun from(o: JSONObject) = WorkLink(
+            o.getString("org_id"), o.getString("org_name"), o.getString("worker_code"),
+            o.optJSONObject("site")?.let { WorkSite(it.getString("name"), it.dbl("latitude"), it.dbl("longitude"), it.int("radius_m", 150)) },
+            o.getJSONArray("history").mapObjects { WorkDay.from(it) },
+        )
     }
 }
 

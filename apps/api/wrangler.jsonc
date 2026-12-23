@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-19",
   "workers_dev": true,
   "observability": { "enabled": true },
-  "vars": { "ENVIRONMENT": "production" },
+  // OPEN_SIGNIN = sign in with just a phone number, for testing. Set to "false" before real users.
+  "vars": { "ENVIRONMENT": "production", "OPEN_SIGNIN": "true" },
   "secrets": { "required": ["JWT_SECRET"] },
   "d1_databases": [
     {

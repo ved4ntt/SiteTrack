@@ -1,25 +1,24 @@
 package app.sitetrack.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +40,9 @@ fun AppRoot(vm: AppViewModel) {
                     err != null -> Column(Modifier.systemBarsPadding()) {
                         Banner(msgText(err), Tone.Kiln)
                         PrimaryButton(stringResource(R.string.retry), { vm.loadMe() }, Modifier.padding(20.dp))
+                        GhostButton(stringResource(R.string.sign_out), { vm.signOut() }, Modifier.padding(horizontal = 20.dp))
                     }
+                    session.role == "labour" -> LabourScreen(vm)
                     session.access == null -> Column(Modifier.systemBarsPadding()) {
                         Hint(stringResource(R.string.err_no_permission))
                         GhostButton(stringResource(R.string.sign_out), { vm.signOut() }, Modifier.padding(20.dp))
@@ -50,6 +51,9 @@ fun AppRoot(vm: AppViewModel) {
                 }
             }
         }
+
+        // Keeps the status bar dark when a screen scrolls.
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Site.colors.night))
 
         val m = message
         if (m != null) {
@@ -74,6 +78,7 @@ private fun MainShell(vm: AppViewModel) {
     when (r) {
         Route.Tabs -> Scaffold(
             containerColor = Site.colors.paper,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = { BottomTabs(tab) { vm.selectTab(it) } },
         ) { padding ->
             Box(Modifier.padding(padding)) {
@@ -97,33 +102,32 @@ private fun MainShell(vm: AppViewModel) {
 
 @Composable
 private fun FormFrame(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().systemBarsPadding()) { content() }
+    Box(Modifier.fillMaxSize().navigationBarsPadding()) { content() }
 }
 
+/** A floating rounded bar. Every item has a picture and a word. */
 @Composable
 private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
-    val c = Site.colors
-    Column(Modifier.fillMaxWidth().background(c.paper).navigationBarsPadding()) {
-        Rule()
-        Row(Modifier.fillMaxWidth()) {
-            TabItem(stringResource(R.string.tab_today), selected == Tab.Today, { onSelect(Tab.Today) }, Modifier.weight(1f))
-            TabItem(stringResource(R.string.tab_workers), selected == Tab.Workers, { onSelect(Tab.Workers) }, Modifier.weight(1f))
-            TabItem(stringResource(R.string.tab_sites), selected == Tab.Sites, { onSelect(Tab.Sites) }, Modifier.weight(1f))
-            TabItem(stringResource(R.string.tab_more), selected == Tab.More, { onSelect(Tab.More) }, Modifier.weight(1f))
+    val shape = RoundedCornerShape(40.dp)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().shadow(10.dp, shape).clip(shape).background(Site.colors.card).padding(6.dp)) {
+            TabItem(Icons.Filled.DateRange, stringResource(R.string.tab_today), selected == Tab.Today, { onSelect(Tab.Today) }, Modifier.weight(1f))
+            TabItem(Icons.Filled.Person, stringResource(R.string.tab_workers), selected == Tab.Workers, { onSelect(Tab.Workers) }, Modifier.weight(1f))
+            TabItem(Icons.Filled.LocationOn, stringResource(R.string.tab_sites), selected == Tab.Sites, { onSelect(Tab.Sites) }, Modifier.weight(1f))
+            TabItem(Icons.Filled.Menu, stringResource(R.string.tab_more), selected == Tab.More, { onSelect(Tab.More) }, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun TabItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun TabItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val c = Site.colors
-    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) c.kiln else androidx.compose.ui.graphics.Color.Transparent))
-        Text(
-            label,
-            style = if (selected) AppText.bodyStrong else AppText.body,
-            color = if (selected) c.ink else c.muted,
-            modifier = Modifier.padding(vertical = 14.dp),
-        )
+    val tint: Color = if (selected) c.card else c.muted
+    Column(
+        modifier.clip(RoundedCornerShape(34.dp)).background(if (selected) c.ink else Color.Transparent).clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint)
+        Text(label, style = AppText.small, color = tint)
     }
 }

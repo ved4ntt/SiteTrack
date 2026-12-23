@@ -1,4 +1,14 @@
-# Status  (updated 21 Dec 2026)
+# Status  (updated 23 Dec 2026)
+
+## Testing round: no-code sign-in, labour home, new look (0.3.0)
+- Flow: language, then Contractor or Labour, then name and mobile number. No code.
+- **Testing only:** the number is not verified. Before real users set `OPEN_SIGNIN` to "false" in `apps/api/wrangler.jsonc`,
+  clear the test data, and put a verified sign-in (invite code or OTP) back in the app.
+- Labour: a worker is linked to a contractor's record by the same phone number; check in / out with one location read; 14-day history.
+- Contractor register shows who checked in themselves, and attempts made away from the site.
+- Team invites and computer sign-in are hidden in the app for now (they need codes).
+- Backend: 49 automated tests pass. Android: syntax checked only, not yet compiled.
+- Part of M2 is now done (self check-in). Still open: offline queue, QR cards.
 
 ## Milestone 0: Foundation  (done, backend and Android shell)
 - Organisations, staff roles (owner, admin, manager, supervisor, accountant) with fine-grained permissions
