@@ -1,4 +1,15 @@
-# Status  (updated 23 Dec 2026)
+# Status  (updated 24 Dec 2026)
+
+## 0.4.0: new design and most of the daily features
+- **Contractor:** home dashboard, attendance with overtime, worker list and worker page (wage, advance, payment, bonus,
+  deduction, month view, salary slip PDF), sites with map picker and shift times, live location, tasks, requests
+  (leave, advance, material, expense, SOS), work photos, monthly report with CSV export.
+- **Labour:** home with work timer, check in / out, history, earnings and salary slip, tasks, requests, SOS, work photos.
+- Location is shared only between check in and check out (about every 30 minutes, with a notification); cleared after 2 days.
+- Money: rate is copied onto each day when marked; money entries are voided, never deleted.
+- Backend: 51 automated tests pass. App: type-checked against stand-in libraries, first real build is on GitHub.
+- **Not built:** web dashboard, GST client invoices, Razorpay subscription, push notifications, travel route with stops,
+  offline queue, QR cards, pay-period locking, document storage (waits for verified sign-in), vendor/supplier role.
 
 ## Testing round: no-code sign-in, labour home, new look (0.3.0)
 - Flow: language, then Contractor or Labour, then name and mobile number. No code.

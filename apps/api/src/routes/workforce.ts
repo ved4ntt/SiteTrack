@@ -269,7 +269,7 @@ workforceRoutes.patch("/projects/:id", requirePermission("projects.write"), asyn
 
 // ---------------------------------------------------------------- sites
 
-const SITE_SELECT = `SELECT s.id, s.project_id, p.name AS project_name, s.name, s.address, s.latitude, s.longitude, s.radius_m, s.status,
+const SITE_SELECT = `SELECT s.id, s.project_id, p.name AS project_name, s.name, s.address, s.client_name, s.shift_start, s.shift_end, s.latitude, s.longitude, s.radius_m, s.status,
        (SELECT COUNT(*) FROM org_workers w WHERE w.org_id = s.org_id AND w.current_site_id = s.id AND w.status = 'active') AS worker_count
   FROM sites s JOIN projects p ON p.org_id = s.org_id AND p.id = s.project_id`;
 
@@ -286,21 +286,35 @@ workforceRoutes.post("/sites", requirePermission("projects.write"), async (c) =>
   const org = c.get("org");
   const auth = c.get("auth");
   const body = await readJson(c);
-  const projectId = requiredText(body.project_id, "project_id", 60);
+  const givenProject = textValue(body.project_id, "project_id", 60);
+  const clientName = textValue(body.client_name, "client_name", 120);
+  const hm = (v: unknown, fallback: string) => {
+    if (v === undefined || v === null || v === "") return fallback;
+    if (typeof v !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw badRequest("invalid_field", "Shift time must look like 09:00.");
+    return v;
+  };
+  const shiftStart = hm(body.shift_start, "09:00");
+  const shiftEnd = hm(body.shift_end, "18:00");
   const name = requiredText(body.name, "name", 120);
   const address = textValue(body.address, "address", 300);
   const lat = numberValue(body.latitude, "latitude", -90, 90);
   const lng = numberValue(body.longitude, "longitude", -180, 180);
   const radius = has(body, "radius_m") ? numberValue(body.radius_m, "radius_m", 30, 1000, true) : 150;
-  const project = await c.env.DB.prepare("SELECT 1 AS x FROM projects WHERE org_id = ?1 AND id = ?2").bind(org.orgId, projectId).first();
-  if (!project) throw notFound("Project not found.");
+  if (givenProject) {
+    const project = await c.env.DB.prepare("SELECT 1 AS x FROM projects WHERE org_id = ?1 AND id = ?2").bind(org.orgId, givenProject).first();
+    if (!project) throw notFound("Project not found.");
+  }
   return withIdempotency(c, auth.userId, body, async () => {
     const id = uuidv7();
     const now = nowIso();
+    const projectName = clientName ?? name;
+    const found = givenProject ?? (await c.env.DB.prepare("SELECT id FROM projects WHERE org_id = ?1 AND name = ?2 LIMIT 1").bind(org.orgId, projectName).first<{ id: string }>())?.id;
+    const projectId = found ?? uuidv7();
     await c.env.DB.batch([
+      ...(found ? [] : [c.env.DB.prepare("INSERT INTO projects (id, org_id, name, client_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)").bind(projectId, org.orgId, projectName, clientName, now)]),
       c.env.DB
-        .prepare("INSERT INTO sites (id, org_id, project_id, name, address, latitude, longitude, radius_m, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)")
-        .bind(id, org.orgId, projectId, name, address, lat, lng, radius, now),
+        .prepare("INSERT INTO sites (id, org_id, project_id, name, address, latitude, longitude, radius_m, created_at, updated_at, client_name, shift_start, shift_end) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)")
+        .bind(id, org.orgId, projectId, name, address, lat, lng, radius, now, clientName, shiftStart, shiftEnd),
       auditStatement(c.env.DB, { orgId: org.orgId, actorUserId: auth.userId, actorDeviceId: auth.deviceId, action: "site.created", entityType: "site", entityId: id, meta: { name, project_id: projectId } }),
     ]);
     const site = await c.env.DB.prepare(`${SITE_SELECT} WHERE s.org_id = ?1 AND s.id = ?2`).bind(org.orgId, id).first();
@@ -361,7 +375,8 @@ workforceRoutes.get("/attendance", requirePermission("attendance.read"), async (
   const { results } = await c.env.DB.prepare(
     `SELECT w.id, w.worker_code, w.full_name, w.skill, w.current_site_id, w.status AS worker_status,
             a.status AS mark, a.note, a.site_id AS marked_site_id, a.marked_at, a.locked_at, u.display_name AS marked_by,
-            k.at AS self_in_at, k.inside AS self_in_inside, k.distance_m AS self_in_distance
+            k.at AS self_in_at, k.inside AS self_in_inside, k.distance_m AS self_in_distance, a.ot_minutes,
+            (SELECT COUNT(*) FROM requests r WHERE r.org_id = w.org_id AND r.org_worker_id = w.id AND r.kind = 'leave' AND r.status = 'approved' AND ?2 BETWEEN r.from_date AND r.to_date) AS on_leave
        FROM org_workers w
        LEFT JOIN attendance_days a ON a.org_id = w.org_id AND a.org_worker_id = w.id AND a.work_date = ?2
        LEFT JOIN users u ON u.id = a.marked_by_user_id

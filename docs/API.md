@@ -29,3 +29,12 @@ The phone number is **not verified**.
   Outside attempts are saved for the supervisor and mark nothing. Errors: `not_linked`, `no_site`, `already_checked_in`, `not_checked_in`, `already_checked_out`.
 
 The register (`GET .../attendance`) also returns `self_in_at`, `self_in_inside`, `self_in_distance` per worker.
+
+## Added in 0.4 (contractor, under `/v1/orgs/:orgId`)
+`GET dashboard`, `GET roster`, `GET workers/:id/summary?month=`, `PUT workers/:id/wage`, `PUT workers/:id/overtime`,
+`POST workers/:id/entries`, `POST entries/:id/void`, `GET report?month=`, `GET requests`, `POST requests/:id {approve}`,
+`GET|POST tasks`, `PATCH|DELETE tasks/:id`, `GET live`, `GET photos`. `POST sites` no longer needs `project_id`.
+
+## Added in 0.4 (worker, under `/v1/me`)
+`GET summary?org_id&month`, `GET|POST requests`, `GET tasks`, `PATCH tasks/:id`, `POST photos`, `POST pings`
+(stored only while checked in). Money is in paise everywhere.

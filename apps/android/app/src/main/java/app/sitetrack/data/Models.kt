@@ -78,12 +78,15 @@ data class AttendanceRow(
     val selfInAt: String?,
     val selfInInside: Boolean,
     val selfInDistance: Int,
+    val otMinutes: Int,
+    val onLeave: Boolean,
 ) {
     companion object {
         fun from(o: JSONObject) = AttendanceRow(
             o.getString("id"), o.getString("worker_code"), o.getString("full_name"), o.str("skill"),
             o.str("mark"), o.str("locked_at") != null, o.str("marked_by"),
             o.str("self_in_at"), o.int("self_in_inside") == 1, o.int("self_in_distance"),
+            o.int("ot_minutes"), o.int("on_leave") > 0,
         )
     }
 }
@@ -115,14 +118,16 @@ data class WorkDay(val date: String, val mark: String?, val checkIn: Check?, val
     }
 }
 
-data class WorkSite(val name: String, val latitude: Double, val longitude: Double, val radiusM: Int)
+data class WorkSite(val name: String, val latitude: Double, val longitude: Double, val radiusM: Int, val address: String, val shiftStart: String, val shiftEnd: String)
 
 /** One contractor this worker works for. `history` is newest first and starts with today. */
-data class WorkLink(val orgId: String, val orgName: String, val workerCode: String, val site: WorkSite?, val history: List<WorkDay>) {
+data class WorkLink(val orgId: String, val orgName: String, val workerCode: String, val workerName: String, val bossPhone: String?, val site: WorkSite?, val history: List<WorkDay>) {
     companion object {
         fun from(o: JSONObject) = WorkLink(
-            o.getString("org_id"), o.getString("org_name"), o.getString("worker_code"),
-            o.optJSONObject("site")?.let { WorkSite(it.getString("name"), it.dbl("latitude"), it.dbl("longitude"), it.int("radius_m", 150)) },
+            o.getString("org_id"), o.getString("org_name"), o.getString("worker_code"), o.str("worker_name") ?: "", o.str("boss_phone"),
+            o.optJSONObject("site")?.let {
+                WorkSite(it.getString("name"), it.dbl("latitude"), it.dbl("longitude"), it.int("radius_m", 150), it.str("address") ?: "", it.str("shift_start") ?: "09:00", it.str("shift_end") ?: "18:00")
+            },
             o.getJSONArray("history").mapObjects { WorkDay.from(it) },
         )
     }

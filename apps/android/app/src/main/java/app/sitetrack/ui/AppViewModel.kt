@@ -6,6 +6,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.sitetrack.R
+import app.sitetrack.ShiftService
+import app.sitetrack.SiteTrackApp
 import app.sitetrack.data.Api
 import app.sitetrack.data.ApiException
 import app.sitetrack.data.AttendanceRow
@@ -33,17 +35,24 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class Tab { Today, Workers, Sites, More }
+enum class Tab { Home, Today, Workers, Sites, More }
 
 sealed interface Route {
     data object Tabs : Route
     data class WorkerForm(val worker: Worker?) : Route
     data object WorkersPaste : Route
-    data object ProjectForm : Route
-    data object SiteForm : Route
     data object Team : Route
     data object WebCode : Route
     data object Devices : Route
+    data object NewSite : Route
+    data class Profile(val workerId: String) : Route
+    /** `path` is the summary to print, the contractor's or the worker's own. */
+    data class Slip(val path: String) : Route
+    data object Requests : Route
+    data object Tasks : Route
+    data object Live : Route
+    data object Photos : Route
+    data object Reports : Route
 }
 
 /** A message for the person: either one of our own (translated) strings, or plain text from the server. */
@@ -90,8 +99,8 @@ private val India: ZoneId = ZoneId.of("Asia/Kolkata")
 fun istToday(): LocalDate = LocalDate.now(India)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = Prefs(app)
-    private val api = Api(prefs)
+    private val prefs = (app as SiteTrackApp).prefs
+    private val api = (app as SiteTrackApp).api
 
     /** Set by the activity so that changing language restarts the screen in the new language. */
     var onLanguageChanged: (() -> Unit)? = null
@@ -102,7 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _route = MutableStateFlow<Route>(Route.Tabs)
     val route: StateFlow<Route> = _route
 
-    private val _tab = MutableStateFlow(Tab.Today)
+    private val _tab = MutableStateFlow(Tab.Home)
     val tab: StateFlow<Tab> = _tab
 
     private val _message = MutableStateFlow<Msg?>(null)
@@ -138,18 +147,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val busy: StateFlow<Boolean> = _busy
 
     private val pendingMarks = HashMap<String, Job>()
+    private val history = ArrayList<Route>()
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version
 
     init {
         viewModelScope.launch {
             api.signedIn.collect { signed ->
                 if (!signed) {
                     _session.update { it.copy(phase = Phase.SignedOut, access = null, orgs = emptyList(), bootError = null) }
-                    _route.value = Route.Tabs
-                    _tab.value = Tab.Today
                     _today.value = TodayState(istToday())
                     _workers.value = WorkersState()
                     _sites.value = SitesState()
                     _work.value = WorkState()
+                    history.clear()
+                    _route.value = Route.Tabs
+                    _tab.value = Tab.Home
+                    ShiftService.stop(getApplication<Application>())
                 }
             }
         }
@@ -184,9 +198,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ navigation
 
-    fun go(route: Route) { _route.value = route }
-    fun back() { _route.value = Route.Tabs }
-    fun selectTab(tab: Tab) { _tab.value = tab; _route.value = Route.Tabs }
+    fun go(route: Route) {
+        history.add(_route.value)
+        _route.value = route
+    }
+    fun back() { _route.value = if (history.isEmpty()) Route.Tabs else history.removeAt(history.lastIndex) }
+    fun selectTab(tab: Tab) {
+        history.clear()
+        _tab.value = tab
+        _route.value = Route.Tabs
+    }
+
+    // ------------------------------------------------------------------ simple load and save used by the newer screens
+
+    val orgPath: String get() = base()
+    suspend fun get(path: String): JSONObject = api.call("GET", path)
+    fun errorMsg(e: ApiException): Msg = e.toMsg()
+
+    /** Sends a change, then makes every open screen reload. */
+    fun act(method: String, path: String, body: JSONObject? = null, done: () -> Unit = {}) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                api.call(method, path, body, idempotencyKey = if (method == "POST") UUID.randomUUID().toString() else null)
+                _version.update { it + 1 }
+                done()
+            } catch (e: ApiException) {
+                report(e)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ sign in
 
@@ -262,7 +306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setChecking(on: Boolean) { _work.update { it.copy(checking = on) } }
 
-    fun check(kind: String, latitude: Double, longitude: Double, accuracy: Int) {
+    fun check(kind: String, latitude: Double, longitude: Double, accuracy: Int, done: (Boolean) -> Unit = {}) {
         val org = _work.value.orgId ?: return
         viewModelScope.launch {
             _work.update { it.copy(checking = true) }
@@ -271,6 +315,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .put("latitude", latitude).put("longitude", longitude).put("accuracy_m", accuracy)
                 val res = api.call("POST", "/v1/me/checks", body)
                 if (!res.optBoolean("inside")) showMessage(Msg.Res(R.string.outside_saved, listOf(res.optInt("distance_m"))))
+                done(res.optBoolean("inside"))
+                _version.update { it + 1 }
                 loadWork()
             } catch (e: ApiException) {
                 report(e)

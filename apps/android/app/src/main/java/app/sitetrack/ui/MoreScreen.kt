@@ -1,7 +1,9 @@
 package app.sitetrack.ui
 
 import android.content.Intent
+import androidx.compose.foundation.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sitetrack.BuildConfig
 import app.sitetrack.R
+import org.json.JSONObject
 
 @Composable
 fun MoreScreen(vm: AppViewModel) {
@@ -39,59 +45,54 @@ fun MoreScreen(vm: AppViewModel) {
     val access = session.access ?: return
     val isHindi = LocalConfiguration.current.locales[0].language == "hi"
     var confirmSignOut by remember { mutableStateOf(false) }
+    val c = Site.colors
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenHeader(stringResource(R.string.more_title))
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Text(stringResource(R.string.signed_in_as, session.userName), style = AppText.bodyStrong, color = Site.colors.ink)
-            Text(
-                stringResource(R.string.role_line, access.orgName, roleLabel(access.role)),
-                style = AppText.body,
-                color = Site.colors.muted,
-            )
-        }
-        if (session.orgs.size > 1) {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                session.orgs.forEach { o -> Choice(o.orgName, o.orgId == access.orgId, { vm.selectOrg(o.orgId) }) }
+        ScreenHeader(L("More", "और"))
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(session.userName, 54)
+                    RowSpacer()
+                    Column {
+                        Text(session.userName, style = AppText.heading, color = c.ink)
+                        Text(access.orgName + " · " + roleLabel(access.role), style = AppText.small, color = c.muted)
+                    }
+                }
             }
-        }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().cardSurface().padding(18.dp)) {
-            SectionLabel(stringResource(R.string.language_title))
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Choice(stringResource(R.string.lang_hindi), isHindi, { if (!isHindi) vm.setLanguage("hi") }, Modifier.weight(1f))
-                Choice(stringResource(R.string.lang_english), !isHindi, { if (isHindi) vm.setLanguage("en") }, Modifier.weight(1f))
+            if (session.orgs.size > 1) {
+                Chips { session.orgs.forEach { o -> Choice(o.orgName, o.orgId == access.orgId, { vm.selectOrg(o.orgId) }) } }
             }
-        }
-        // Team invites and computer sign-in use codes; their entries are hidden until there is somewhere to type one.
-        NavRow(stringResource(R.string.devices_title)) { vm.go(Route.Devices) }
-
-        Column(Modifier.padding(20.dp)) {
-            GhostButton(stringResource(R.string.sign_out), { confirmSignOut = true }, Modifier.fillMaxWidth())
+            Card {
+                SectionLabel(L("Features", "सुविधाएँ"))
+                Row {
+                    Tile(Icn.ListChecks, c.accent, L("Attendance", "हाज़िरी"), Modifier.weight(1f)) { vm.selectTab(Tab.Today) }
+                    Tile(Icn.Map, c.green, L("Live location", "लाइव लोकेशन"), Modifier.weight(1f)) { vm.go(Route.Live) }
+                    Tile(Icn.Briefcase, c.ochre, L("Tasks", "काम"), Modifier.weight(1f)) { vm.go(Route.Tasks) }
+                    Tile(Icn.HandCoins, c.accent, L("Requests", "अनुरोध"), Modifier.weight(1f)) { vm.go(Route.Requests) }
+                }
+                Row {
+                    Tile(Icn.ImagePlus, c.ochre, L("Work photos", "काम की फ़ोटो"), Modifier.weight(1f)) { vm.go(Route.Photos) }
+                    Tile(Icn.FileText, c.kiln, L("Reports", "रिपोर्ट"), Modifier.weight(1f)) { vm.go(Route.Reports) }
+                    Tile(Icn.MapPin, c.green, L("Add site", "साइट जोड़ें"), Modifier.weight(1f)) { vm.go(Route.NewSite) }
+                    Tile(Icn.Smartphone, c.muted, L("Devices", "फ़ोन"), Modifier.weight(1f)) { vm.go(Route.Devices) }
+                }
+            }
+            Card {
+                SectionLabel(L("Language", "भाषा"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Choice("हिन्दी", isHindi, { if (!isHindi) vm.setLanguage("hi") }, Modifier.weight(1f))
+                    Choice("English", !isHindi, { if (isHindi) vm.setLanguage("en") }, Modifier.weight(1f))
+                }
+            }
+            GhostButton(L("Sign out", "साइन आउट"), { confirmSignOut = true }, Modifier.fillMaxWidth())
+            Text(stringResource(R.string.version_line, BuildConfig.VERSION_NAME) + " · © OpenStreetMap", style = AppText.small, color = c.muted)
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.version_line, BuildConfig.VERSION_NAME), style = AppText.small, color = Site.colors.muted)
         }
     }
 
     if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            containerColor = Site.colors.card,
-            text = { Text(stringResource(R.string.sign_out_confirm), style = AppText.body, color = Site.colors.ink) },
-            confirmButton = { TextAction(stringResource(R.string.sign_out_device), { confirmSignOut = false; vm.signOut() }, tone = Tone.Kiln) },
-            dismissButton = { TextAction(stringResource(R.string.cancel), { confirmSignOut = false }) },
-        )
-    }
-}
-
-@Composable
-private fun NavRow(text: String, onClick: () -> Unit) {
-    Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().cardSurface().clickable(onClick = onClick).padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = AppText.bodyStrong, color = Site.colors.ink, modifier = Modifier.weight(1f))
-        Text("›", style = AppText.heading, color = Site.colors.muted)
+        Dialog(L("Sign out?", "साइन आउट करें?"), L("Sign out", "साइन आउट"), { confirmSignOut = false; vm.signOut() }, { confirmSignOut = false }) {}
     }
 }
 

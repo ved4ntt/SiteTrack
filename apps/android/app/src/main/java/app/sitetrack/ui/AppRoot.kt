@@ -1,28 +1,13 @@
 package app.sitetrack.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.sitetrack.R
 import kotlinx.coroutines.delay
 
 @Composable
@@ -32,28 +17,25 @@ fun AppRoot(vm: AppViewModel) {
 
     Box(Modifier.fillMaxSize().background(Site.colors.paper)) {
         when (session.phase) {
-            Phase.Booting -> Hint(stringResource(R.string.loading), Modifier.systemBarsPadding())
+            Phase.Booting -> Hint(L("Loading…", "लोड हो रहा है…"), Modifier.systemBarsPadding())
             Phase.SignedOut -> OnboardingScreen(vm)
             Phase.SignedIn -> {
                 val err = session.bootError
                 when {
-                    err != null -> Column(Modifier.systemBarsPadding()) {
+                    err != null -> Column(Modifier.systemBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Banner(msgText(err), Tone.Kiln)
-                        PrimaryButton(stringResource(R.string.retry), { vm.loadMe() }, Modifier.padding(20.dp))
-                        GhostButton(stringResource(R.string.sign_out), { vm.signOut() }, Modifier.padding(horizontal = 20.dp))
+                        PrimaryButton(L("Try again", "फिर कोशिश करें"), { vm.loadMe() }, Modifier.fillMaxWidth())
+                        GhostButton(L("Sign out", "साइन आउट"), { vm.signOut() }, Modifier.fillMaxWidth())
                     }
-                    session.role == "labour" -> LabourScreen(vm)
-                    session.access == null -> Column(Modifier.systemBarsPadding()) {
-                        Hint(stringResource(R.string.err_no_permission))
-                        GhostButton(stringResource(R.string.sign_out), { vm.signOut() }, Modifier.padding(20.dp))
+                    session.role == "labour" -> LabourShell(vm)
+                    session.access == null -> Column(Modifier.systemBarsPadding().padding(20.dp)) {
+                        Hint(L("You do not have access to a business.", "आपके पास किसी कारोबार की पहुँच नहीं है।"))
+                        GhostButton(L("Sign out", "साइन आउट"), { vm.signOut() }, Modifier.fillMaxWidth())
                     }
-                    else -> MainShell(vm)
+                    else -> ContractorShell(vm)
                 }
             }
         }
-
-        // Keeps the status bar dark when a screen scrolls.
-        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Site.colors.night))
 
         val m = message
         if (m != null) {
@@ -69,65 +51,50 @@ fun AppRoot(vm: AppViewModel) {
 }
 
 @Composable
-private fun MainShell(vm: AppViewModel) {
+private fun ContractorShell(vm: AppViewModel) {
     val route by vm.route.collectAsStateWithLifecycle()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val r = route
-    BackHandler(enabled = r != Route.Tabs) { vm.back() }
+    BackHandler(enabled = r != Route.Tabs || tab != Tab.Home) { if (r != Route.Tabs) vm.back() else vm.selectTab(Tab.Home) }
 
-    when (r) {
-        Route.Tabs -> Scaffold(
-            containerColor = Site.colors.paper,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = { BottomTabs(tab) { vm.selectTab(it) } },
-        ) { padding ->
-            Box(Modifier.padding(padding)) {
+    if (r == Route.Tabs) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
                 when (tab) {
+                    Tab.Home -> DashboardScreen(vm)
                     Tab.Today -> TodayScreen(vm)
                     Tab.Workers -> WorkersScreen(vm)
                     Tab.Sites -> SitesScreen(vm)
                     Tab.More -> MoreScreen(vm)
                 }
             }
+            val items = listOf(
+                NavItem(Icn.House, L("Home", "होम")),
+                NavItem(Icn.ListChecks, L("Attendance", "हाज़िरी")),
+                NavItem(Icn.Users, L("Workers", "कामगार")),
+                NavItem(Icn.MapPin, L("Sites", "साइट")),
+                NavItem(Icn.Ellipsis, L("More", "और")),
+            )
+            BottomNav(items, tab.ordinal) { vm.selectTab(Tab.entries[it]) }
         }
-        is Route.WorkerForm -> FormFrame { WorkerFormScreen(vm, r.worker) }
-        Route.WorkersPaste -> FormFrame { WorkersPasteScreen(vm) }
-        Route.ProjectForm -> FormFrame { ProjectFormScreen(vm) }
-        Route.SiteForm -> FormFrame { SiteFormScreen(vm) }
-        Route.Team -> FormFrame { TeamScreen(vm) }
-        Route.WebCode -> FormFrame { WebCodeScreen(vm) }
-        Route.Devices -> FormFrame { DevicesScreen(vm) }
+        return
     }
-}
-
-@Composable
-private fun FormFrame(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().navigationBarsPadding()) { content() }
-}
-
-/** A floating rounded bar. Every item has a picture and a word. */
-@Composable
-private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
-    val shape = RoundedCornerShape(40.dp)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth().shadow(10.dp, shape).clip(shape).background(Site.colors.card).padding(6.dp)) {
-            TabItem(Icons.Filled.DateRange, stringResource(R.string.tab_today), selected == Tab.Today, { onSelect(Tab.Today) }, Modifier.weight(1f))
-            TabItem(Icons.Filled.Person, stringResource(R.string.tab_workers), selected == Tab.Workers, { onSelect(Tab.Workers) }, Modifier.weight(1f))
-            TabItem(Icons.Filled.LocationOn, stringResource(R.string.tab_sites), selected == Tab.Sites, { onSelect(Tab.Sites) }, Modifier.weight(1f))
-            TabItem(Icons.Filled.Menu, stringResource(R.string.tab_more), selected == Tab.More, { onSelect(Tab.More) }, Modifier.weight(1f))
+    Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+        when (r) {
+            Route.Tabs -> Unit
+            is Route.WorkerForm -> WorkerFormScreen(vm, r.worker)
+            Route.WorkersPaste -> WorkersPasteScreen(vm)
+            Route.Team -> TeamScreen(vm)
+            Route.WebCode -> WebCodeScreen(vm)
+            Route.Devices -> DevicesScreen(vm)
+            Route.NewSite -> NewSiteScreen(vm)
+            is Route.Profile -> WorkerProfileScreen(vm, r.workerId)
+            is Route.Slip -> SlipScreen(vm, r.path) { vm.back() }
+            Route.Requests -> RequestsScreen(vm)
+            Route.Tasks -> TasksScreen(vm)
+            Route.Live -> LiveScreen(vm)
+            Route.Photos -> PhotosScreen(vm)
+            Route.Reports -> ReportsScreen(vm)
         }
-    }
-}
-
-@Composable
-private fun TabItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val c = Site.colors
-    val tint: Color = if (selected) c.card else c.muted
-    Column(
-        modifier.clip(RoundedCornerShape(34.dp)).background(if (selected) c.ink else Color.Transparent).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint)
-        Text(label, style = AppText.small, color = tint)
     }
 }

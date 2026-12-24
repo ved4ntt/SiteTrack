@@ -44,6 +44,7 @@ export default {
     const monthAgo = new Date(now.getTime() - 30 * 24 * 3600_000).toISOString();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < ?1").bind(twoDaysAgo),
+      env.DB.prepare("DELETE FROM pings WHERE at < ?1").bind(twoDaysAgo),
       env.DB.prepare("DELETE FROM web_codes WHERE expires_at < ?1").bind(twoDaysAgo),
       env.DB.prepare("DELETE FROM invites WHERE expires_at < ?1 AND used_at IS NULL").bind(monthAgo),
     ]);

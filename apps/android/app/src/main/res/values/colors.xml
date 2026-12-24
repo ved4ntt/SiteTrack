@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#F2F3F7</color>
+    <color name="paper">#F7F8FC</color>
     <color name="ink">#1C1B19</color>
     <color name="kiln">#B4421F</color>
 </resources>

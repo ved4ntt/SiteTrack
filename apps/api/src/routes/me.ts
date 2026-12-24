@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { authenticate } from "../auth/middleware";
-import { ApiError, oneOf, readJson } from "../lib/http";
+import { ApiError, badRequest, oneOf, readJson } from "../lib/http";
 import { nowIso, uuidv7 } from "../lib/ids";
-import { addDays, istToday, numberValue, requiredText } from "../lib/validate";
+import { addDays, dateValue, istToday, numberValue, requiredText, textValue } from "../lib/validate";
+import { monthValue, workerSummary } from "../lib/work";
 import type { AppEnv } from "../types";
 import { openSigninOn } from "./open-signin";
 
@@ -10,9 +11,10 @@ import { openSigninOn } from "./open-signin";
 export const meRoutes = new Hono<AppEnv>();
 meRoutes.use("*", authenticate);
 
-type Link = { worker_id: string; worker_code: string; org_id: string; org_name: string; site_id: string | null; site_name: string | null; latitude: number | null; longitude: number | null; radius_m: number | null };
+type Link = { worker_id: string; worker_code: string; org_id: string; org_name: string; site_id: string | null; site_name: string | null; latitude: number | null; longitude: number | null; radius_m: number | null; address: string | null; shift_start: string | null; shift_end: string | null; worker_name: string; boss_phone: string | null };
 
-const LINKS = `SELECT w.id AS worker_id, w.worker_code, w.org_id, o.name AS org_name, s.id AS site_id, s.name AS site_name, s.latitude, s.longitude, s.radius_m
+const LINKS = `SELECT w.id AS worker_id, w.worker_code, w.org_id, o.name AS org_name, s.id AS site_id, s.name AS site_name, s.latitude, s.longitude, s.radius_m, s.address, s.shift_start, s.shift_end, w.full_name AS worker_name,
+  (SELECT u.phone FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = w.org_id AND m.role = 'owner' LIMIT 1) AS boss_phone
   FROM org_workers w JOIN organisations o ON o.id = w.org_id
   LEFT JOIN sites s ON s.org_id = w.org_id AND s.id = w.current_site_id AND s.status = 'active'
  WHERE w.user_id = ?1 AND w.status = 'active' AND o.status = 'active'`;
@@ -66,7 +68,9 @@ meRoutes.get("/work", async (c) => {
       org_id: l.org_id,
       org_name: l.org_name,
       worker_code: l.worker_code,
-      site: l.site_id ? { name: l.site_name, latitude: l.latitude, longitude: l.longitude, radius_m: l.radius_m } : null,
+      worker_name: l.worker_name,
+      boss_phone: l.boss_phone,
+      site: l.site_id ? { name: l.site_name, address: l.address, latitude: l.latitude, longitude: l.longitude, radius_m: l.radius_m, shift_start: l.shift_start, shift_end: l.shift_end } : null,
       history,
     });
   }
@@ -123,4 +127,107 @@ meRoutes.post("/checks", async (c) => {
   await db.batch(statements);
   console.log(JSON.stringify({ level: "info", event: "self_check", kind, inside, deviceId }));
   return c.json({ kind, at: now, inside, distance_m: distance }, 201);
+});
+
+// ---------------------------------------------------------------- earnings, requests, tasks, photos, location
+
+/** The caller's own worker record in this business; everything below is limited to it. */
+async function myLink(db: D1Database, userId: string, orgId: string): Promise<Link> {
+  const link = await db.prepare(`${LINKS} AND w.org_id = ?2`).bind(userId, orgId).first<Link>();
+  if (!link) throw new ApiError(404, "not_linked", "You are not on this contractor's worker list.");
+  return link;
+}
+
+meRoutes.get("/summary", async (c) => {
+  const link = await myLink(c.env.DB, c.get("auth").userId, c.req.query("org_id") ?? "");
+  return c.json(await workerSummary(c.env.DB, link.org_id, link.worker_id, monthValue(c.req.query("month"))));
+});
+
+meRoutes.get("/requests", async (c) => {
+  const link = await myLink(c.env.DB, c.get("auth").userId, c.req.query("org_id") ?? "");
+  const { results } = await c.env.DB.prepare("SELECT id, kind, note, amount_paise, from_date, to_date, status, created_at FROM requests WHERE org_id = ?1 AND org_worker_id = ?2 ORDER BY created_at DESC LIMIT 30")
+    .bind(link.org_id, link.worker_id)
+    .all();
+  return c.json({ requests: results });
+});
+
+meRoutes.post("/requests", async (c) => {
+  const body = await readJson(c);
+  const link = await myLink(c.env.DB, c.get("auth").userId, requiredText(body.org_id, "org_id", 60));
+  const kind = oneOf(body, "kind", ["leave", "advance", "material", "expense", "sos"] as const);
+  const note = textValue(body.note, "note", 300);
+  const money = kind === "advance" || kind === "expense";
+  const amount = money ? numberValue(body.amount_paise, "amount_paise", 1, 100_000_000, true) : null;
+  const from = kind === "leave" ? dateValue(body.from_date, "from_date") : null;
+  const to = kind === "leave" ? dateValue(body.to_date, "to_date") : null;
+  if (from && to && to < from) throw badRequest("invalid_field", "The last day is before the first day.");
+  if (kind === "material" && !note) throw badRequest("invalid_field", "Write what is needed.");
+  const lat = kind === "sos" && typeof body.latitude === "number" ? numberValue(body.latitude, "latitude", -90, 90) : null;
+  const lng = kind === "sos" && typeof body.longitude === "number" ? numberValue(body.longitude, "longitude", -180, 180) : null;
+  const open = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE org_id = ?1 AND org_worker_id = ?2 AND status = 'pending'").bind(link.org_id, link.worker_id).first<{ n: number }>();
+  if (kind !== "sos" && (open?.n ?? 0) >= 10) throw new ApiError(429, "too_many", "You already have 10 requests waiting.");
+  const id = uuidv7();
+  await c.env.DB.prepare("INSERT INTO requests (id, org_id, org_worker_id, kind, note, amount_paise, from_date, to_date, latitude, longitude, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
+    .bind(id, link.org_id, link.worker_id, kind, note, amount, from, to, lat, lng, nowIso())
+    .run();
+  return c.json({ id }, 201);
+});
+
+meRoutes.get("/tasks", async (c) => {
+  const link = await myLink(c.env.DB, c.get("auth").userId, c.req.query("org_id") ?? "");
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.id, t.title, t.note, t.due_date, t.progress, s.name AS site_name FROM tasks t LEFT JOIN sites s ON s.org_id = t.org_id AND s.id = t.site_id
+      WHERE t.org_id = ?1 AND (t.org_worker_id = ?2 OR (t.org_worker_id IS NULL AND (t.site_id IS NULL OR t.site_id = ?3))) ORDER BY (t.progress = 100), COALESCE(t.due_date, '9999') LIMIT 100`,
+  )
+    .bind(link.org_id, link.worker_id, link.site_id)
+    .all();
+  return c.json({ today: istToday(), tasks: results });
+});
+
+meRoutes.patch("/tasks/:id", async (c) => {
+  const body = await readJson(c);
+  const link = await myLink(c.env.DB, c.get("auth").userId, requiredText(body.org_id, "org_id", 60));
+  const progress = numberValue(body.progress, "progress", 0, 100, true);
+  const res = await c.env.DB.prepare("UPDATE tasks SET progress = ?1, updated_at = ?2 WHERE org_id = ?3 AND id = ?4 AND (org_worker_id = ?5 OR (org_worker_id IS NULL AND (site_id IS NULL OR site_id = ?6)))")
+    .bind(progress, nowIso(), link.org_id, c.req.param("id"), link.worker_id, link.site_id)
+    .run();
+  if (!res.meta.changes) throw new ApiError(404, "not_found", "Task not found.");
+  return c.json({ ok: true });
+});
+
+const MAX_PHOTO = 200_000;
+meRoutes.post("/photos", async (c) => {
+  const text = await c.req.text();
+  if (text.length > MAX_PHOTO + 2000) throw new ApiError(413, "payload_too_large", "The photo is too large.");
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw badRequest("invalid_json", "Request body must be a JSON object.");
+  }
+  const link = await myLink(c.env.DB, c.get("auth").userId, requiredText(body.org_id, "org_id", 60));
+  const data = body.data;
+  if (typeof data !== "string" || data.length < 100 || data.length > MAX_PHOTO || !/^[A-Za-z0-9+/=]+$/.test(data)) throw badRequest("invalid_field", "That is not a photo.");
+  const id = uuidv7();
+  await c.env.DB.prepare("INSERT INTO photos (id, org_id, org_worker_id, caption, data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+    .bind(id, link.org_id, link.worker_id, textValue(body.caption, "caption", 120), data, nowIso())
+    .run();
+  return c.json({ id }, 201);
+});
+
+meRoutes.post("/pings", async (c) => {
+  const body = await readJson(c);
+  const link = await myLink(c.env.DB, c.get("auth").userId, requiredText(body.org_id, "org_id", 60));
+  const { results } = await c.env.DB.prepare("SELECT kind FROM self_checks WHERE org_id = ?1 AND org_worker_id = ?2 AND work_date = ?3 AND (kind = 'out' OR inside = 1)")
+    .bind(link.org_id, link.worker_id, istToday())
+    .all<{ kind: string }>();
+  // Only while on shift: once checked out (or before checking in) nothing is stored, and the phone is told to stop.
+  if (!results.some((r) => r.kind === "in") || results.some((r) => r.kind === "out")) return c.json({ tracking: false });
+  await c.env.DB.prepare("INSERT INTO pings (id, org_id, org_worker_id, latitude, longitude, accuracy_m, battery, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+    .bind(
+      uuidv7(), link.org_id, link.worker_id, numberValue(body.latitude, "latitude", -90, 90), numberValue(body.longitude, "longitude", -180, 180),
+      Math.round(numberValue(body.accuracy_m, "accuracy_m", 0, 100000)), typeof body.battery === "number" ? Math.round(body.battery) : null, nowIso(),
+    )
+    .run();
+  return c.json({ tracking: true });
 });

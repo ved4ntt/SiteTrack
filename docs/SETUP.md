@@ -28,11 +28,11 @@ The backend runs on your free Cloudflare account. GitHub needs permission to pub
 4. Updating later: install the new `SiteTrack.apk` on top. Your data stays.
 
 ## D. Test the app (no code needed)
-1. Choose the language, then **Contractor**. Type your name, mobile number and a business name, then **Sign in**.
-2. **Sites**: tap **New project**, then **New site** while you are standing where you will test, using your current location.
-3. **Workers**: add a worker with a mobile number (your own is fine) and give them that site.
-4. **More** -> sign out. Sign in again as **Labour** with that same number.
-5. Press **Check in** and allow location. Then sign out, sign in as Contractor again, and look at **Today**.
+1. Language, then **Contractor**: your name, mobile number and a business name.
+2. **Sites** -> **+**: name the site, tap **Use my location**, **Save site**.
+3. **Workers** -> **+**: add a worker with a mobile number and give them that site. Open the worker and set the **Wage**.
+4. **More** -> **Sign out**. Sign in as **Labour** with that number, then **Start work** (allow location and notifications).
+5. Try Leave / Advance / SOS / Work photo. Sign back in as Contractor: see **Home**, **Requests**, **Live location**.
 
 Use made-up data only: anyone who knows a phone number can sign in with it during testing.
 
