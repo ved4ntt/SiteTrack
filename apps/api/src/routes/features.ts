@@ -4,8 +4,9 @@ import { auditStatement } from "../lib/audit";
 import { ApiError, badRequest, notFound, oneOf, readJson } from "../lib/http";
 import { withIdempotency } from "../lib/idempotency";
 import { nowIso, uuidv7 } from "../lib/ids";
-import { dateValue, has, istToday, numberValue, requiredText, textValue } from "../lib/validate";
-import { CHECKS_FOR_DAY, EARNED, MONEY_PER_WORKER, lastDays, monthValue, nowHm, workedMinutes, workerSummary, type Checks } from "../lib/work";
+import { addDays, dateValue, has, istToday, numberValue, requiredText, textValue } from "../lib/validate";
+import { OPEN_REPORTS } from "./more";
+import { CHECKS_FOR_DAY, EARNED, MONEY_PER_WORKER, lastDays, monthValue, nowHm, workerSummary, type Checks } from "../lib/work";
 import type { AppEnv } from "../types";
 
 /** Dashboard, wages and payments, reports, requests, tasks, live location and photos. Mounted inside the tenant gate. */
@@ -22,7 +23,7 @@ async function roster(db: D1Database, orgId: string) {
   const [workers, checks, days, money] = await Promise.all([
     db
       .prepare(
-        `SELECT w.id, w.full_name, w.worker_code, w.phone, w.skill, s.name AS site_name, s.shift_end
+        `SELECT w.id, w.full_name, w.worker_code, w.phone, w.skill, w.current_site_id AS site_id, s.name AS site_name, s.shift_end
            FROM org_workers w LEFT JOIN sites s ON s.org_id = w.org_id AND s.id = w.current_site_id
           WHERE w.org_id = ?1 AND w.status = 'active' ORDER BY w.full_name COLLATE NOCASE LIMIT 500`,
       )
@@ -71,8 +72,16 @@ featureRoutes.get("/dashboard", requirePermission("attendance.read"), async (c) 
       .bind(orgId)
       .all(),
   ]);
+  const open = (await db.prepare(OPEN_REPORTS).bind(orgId, addDays(istToday(), -30)).all<{ mark: string | null }>()).results;
+  const spent = await db.prepare("SELECT COALESCE(SUM(amount_paise), 0) AS n FROM expenses WHERE org_id = ?1 AND voided_at IS NULL AND spent_on BETWEEN ?2 AND ?3").bind(orgId, `${month}-01`, `${month}-31`).first<{ n: number }>();
+  const setup = await db.prepare("SELECT (SELECT COUNT(*) FROM sites WHERE org_id = ?1 AND status = 'active') AS sites, (SELECT COUNT(*) FROM org_workers WHERE org_id = ?1 AND status = 'active' AND daily_paise > 0) AS waged").bind(orgId).first<{ sites: number; waged: number }>();
   return c.json({
     month,
+    approvals: open.filter((r) => r.mark === null).length,
+    clashes: open.filter((r) => r.mark !== null).length,
+    expenses_month_paise: spent?.n ?? 0,
+    sites: setup?.sites ?? 0,
+    waged_workers: setup?.waged ?? 0,
     total_workers: people.length,
     present_today: people.filter((p) => p.mark === "present" || p.mark === "half").length,
     working_now: people.filter((p) => p.state === "working" || p.state === "overtime").length,
@@ -263,33 +272,38 @@ featureRoutes.delete("/tasks/:id", requirePermission("tasks.write"), async (c) =
   return c.json({ ok: true });
 });
 
-/** Where checked-in workers were last seen. Nothing is shown, or kept, for people who are not on shift. */
+/** Where today's workers were last seen: on shift, left, or tried to check in away from the site. */
 featureRoutes.get("/live", requirePermission("location.view"), async (c) => {
   const { orgId } = c.get("org");
   const db = c.env.DB;
   const today = istToday();
-  const [sites, people] = await Promise.all([
+  const [sites, checks, pings, people] = await Promise.all([
     db.prepare("SELECT id, name, address, latitude, longitude, radius_m FROM sites WHERE org_id = ?1 AND status = 'active' LIMIT 100").bind(orgId).all(),
-    db
-      .prepare(
-        `SELECT w.id, w.full_name, w.phone, k.at AS since, k.latitude AS in_lat, k.longitude AS in_lng, k.accuracy_m AS in_acc, s.name AS site_name, s.latitude AS s_lat, s.longitude AS s_lng, s.radius_m,
-                p.latitude, p.longitude, p.accuracy_m, p.battery, p.at AS seen_at
-           FROM self_checks k
-           JOIN org_workers w ON w.org_id = k.org_id AND w.id = k.org_worker_id
-           JOIN sites s ON s.org_id = k.org_id AND s.id = k.site_id
-           LEFT JOIN pings p ON p.id = (SELECT id FROM pings WHERE org_id = k.org_id AND org_worker_id = k.org_worker_id AND at >= k.at ORDER BY at DESC LIMIT 1)
-          WHERE k.org_id = ?1 AND k.work_date = ?2 AND k.kind = 'in' AND k.inside = 1
-            AND NOT EXISTS (SELECT 1 FROM self_checks o WHERE o.org_id = k.org_id AND o.org_worker_id = k.org_worker_id AND o.work_date = ?2 AND o.kind = 'out')`,
-      )
-      .bind(orgId, today)
-      .all<Record<string, any>>(),
+    db.prepare("SELECT org_worker_id, kind, inside, latitude, longitude, accuracy_m, at, site_id FROM self_checks WHERE org_id = ?1 AND work_date = ?2 ORDER BY at").bind(orgId, today).all<Record<string, any>>(),
+    db.prepare("SELECT org_worker_id, latitude, longitude, accuracy_m, battery, at FROM pings WHERE org_id = ?1 AND at >= ?2 ORDER BY at").bind(orgId, `${addDays(today, -1)}T18:30:00.000Z`).all<Record<string, any>>(),
+    db.prepare("SELECT w.id, w.full_name, w.phone, s.name AS site_name FROM org_workers w LEFT JOIN sites s ON s.org_id = w.org_id AND s.id = w.current_site_id WHERE w.org_id = ?1 AND w.status = 'active' ORDER BY w.full_name COLLATE NOCASE LIMIT 500").bind(orgId).all<Record<string, any>>(),
   ]);
-  const workers = people.results.map((r) => ({
-    id: r.id, full_name: r.full_name, phone: r.phone, since: r.since, site_name: r.site_name,
-    latitude: r.latitude ?? r.in_lat, longitude: r.longitude ?? r.in_lng, accuracy_m: r.accuracy_m ?? r.in_acc,
-    battery: r.battery, seen_at: r.seen_at ?? r.since,
-  }));
-  return c.json({ sites: sites.results, workers, worked_minutes: people.results.map((r) => workedMinutes(r.since, null)) });
+  const workers: Record<string, unknown>[] = [];
+  const missing: Record<string, unknown>[] = [];
+  for (const w of people.results) {
+    const mine = checks.results.filter((x) => x.org_worker_id === w.id);
+    if (!mine.length) {
+      missing.push({ id: w.id, full_name: w.full_name, phone: w.phone, site_name: w.site_name });
+      continue;
+    }
+    const cameIn = mine.find((x) => x.kind === "in" && x.inside === 1);
+    const left = mine.find((x) => x.kind === "out");
+    const lastCheck = mine[mine.length - 1]!;
+    const ping = pings.results.filter((p) => p.org_worker_id === w.id && p.at >= lastCheck.at).pop();
+    const at = ping ?? lastCheck;
+    workers.push({
+      id: w.id, full_name: w.full_name, phone: w.phone, site_name: w.site_name,
+      state: left ? "left" : cameIn ? "working" : "away",
+      since: cameIn?.at ?? null, left_at: left?.at ?? null,
+      latitude: at.latitude, longitude: at.longitude, accuracy_m: at.accuracy_m, battery: ping?.battery ?? null, seen_at: at.at,
+    });
+  }
+  return c.json({ sites: sites.results, workers, missing });
 });
 
 featureRoutes.get("/photos", requirePermission("tasks.read"), async (c) => {

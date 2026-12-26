@@ -43,7 +43,7 @@ fun ReportsScreen(vm: AppViewModel) {
                         RowSpacer()
                         Column(Modifier.weight(1f)) {
                             Text(r.text("full_name"), style = AppText.bodyStrong, color = c.ink)
-                            Text("P ${r.optInt("present")} · H ${r.optInt("half")} · A ${r.optInt("absent")} · OT ${hours(r.optInt("ot_minutes"))}", style = AppText.small, color = c.muted)
+                            Text("P ${r.optInt("present")} · H ${r.optInt("half")} · A ${r.optInt("absent")} · +${hours(r.optInt("ot_minutes"))} h", style = AppText.small, color = c.muted)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(rupees(r.long("earned_paise")), style = AppText.bodyStrong, color = c.ink)
@@ -66,7 +66,7 @@ private fun cell(value: String): String {
 
 private fun makeCsv(context: Context, month: String, rows: List<JSONObject>): File {
     fun amount(paise: Long) = "%.2f".format(java.util.Locale.US, paise / 100.0)
-    val text = StringBuilder("\uFEFFCode,Name,Present,Half,Absent,OT hours,Earned,Advance,Paid,Balance\n")
+    val text = StringBuilder("\uFEFFCode,Name,Present,Half,Absent,Extra hours,Earned,Advance,Paid,Balance\n")
     rows.forEach { r ->
         val line = listOf(
             cell(r.text("worker_code")), cell(r.text("full_name")), r.optInt("present").toString(), r.optInt("half").toString(), r.optInt("absent").toString(),

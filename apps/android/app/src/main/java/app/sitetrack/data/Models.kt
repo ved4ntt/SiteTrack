@@ -80,6 +80,11 @@ data class AttendanceRow(
     val selfInDistance: Int,
     val otMinutes: Int,
     val onLeave: Boolean,
+    val reportId: String?,
+    val reportStatus: String?,
+    val reportResolution: String?,
+    val siteId: String?,
+    val siteName: String?,
 ) {
     companion object {
         fun from(o: JSONObject) = AttendanceRow(
@@ -87,6 +92,7 @@ data class AttendanceRow(
             o.str("mark"), o.str("locked_at") != null, o.str("marked_by"),
             o.str("self_in_at"), o.int("self_in_inside") == 1, o.int("self_in_distance"),
             o.int("ot_minutes"), o.int("on_leave") > 0,
+            o.str("report_id"), o.str("report_status"), o.str("report_resolution"), o.str("site_id"), o.str("site_name"),
         )
     }
 }
@@ -109,11 +115,12 @@ data class Check(val at: String, val inside: Boolean, val distanceM: Int) {
     }
 }
 
-data class WorkDay(val date: String, val mark: String?, val checkIn: Check?, val checkOut: Check?) {
+data class WorkDay(val date: String, val mark: String?, val checkIn: Check?, val checkOut: Check?, val reportStatus: String?, val reportResolution: String?) {
     companion object {
         fun from(o: JSONObject) = WorkDay(
             o.getString("date"), o.str("mark"),
             o.optJSONObject("in")?.let { Check.from(it) }, o.optJSONObject("out")?.let { Check.from(it) },
+            o.optJSONObject("report")?.str("status"), o.optJSONObject("report")?.str("resolution"),
         )
     }
 }

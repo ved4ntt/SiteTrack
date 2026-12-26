@@ -1,8 +1,8 @@
 package app.sitetrack
 
 import android.content.Context
-import android.graphics.Color
-import androidx.activity.SystemBarStyle
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,14 +22,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Every screen is white at the top and bottom, so the system bars use dark icons.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        enableEdgeToEdge() // Icon colours then follow the app theme.
         vm.onLanguageChanged = { recreate() }
         setContent {
-            SiteTrackTheme {
+            val mode by vm.theme.collectAsStateWithLifecycle()
+            SiteTrackTheme(mode) {
                 AppRoot(vm)
             }
         }

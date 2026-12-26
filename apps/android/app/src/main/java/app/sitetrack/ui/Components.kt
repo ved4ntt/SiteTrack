@@ -1,5 +1,6 @@
 package app.sitetrack.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,22 +25,22 @@ private val ButtonShape = RoundedCornerShape(16.dp)
 private val Pill = RoundedCornerShape(50)
 
 @Composable
-fun brandBrush(): Brush = Brush.linearGradient(listOf(Site.colors.accent, Site.colors.accent2))
+fun brandBrush(): Brush = Brush.linearGradient(
+    if (Site.colors.dark) listOf(Color(0xFF4446D8), Color(0xFF7454D6)) else listOf(Color(0xFF4A4DF0), Color(0xFF8A6BFF)),
+)
 
-/** A white card with a soft bluish shadow. */
+/** A card: soft shadow in light mode, a thin edge in dark mode. */
 @Composable
-fun Modifier.cardSurface(): Modifier = this
-    .shadow(8.dp, CardShape, clip = false, ambientColor = Color(0x1A2A2F7A), spotColor = Color(0x262A2F7A))
-    .clip(CardShape)
-    .background(Site.colors.card)
+fun Modifier.cardSurface(): Modifier {
+    val c = Site.colors
+    val base = if (c.dark) this else this.shadow(10.dp, CardShape, clip = false, ambientColor = Color(0x142A2F7A), spotColor = Color(0x222A2F7A))
+    return base.clip(CardShape).background(c.card).border(1.dp, if (c.dark) c.rule else Color.White.copy(alpha = 0.6f), CardShape)
+}
 
 @Composable
 fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxWidth().cardSurface().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
+    val base = if (onClick != null) modifier.fillMaxWidth().pressable(onClick = onClick) else modifier.fillMaxWidth()
+    Column(base.cardSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
 @Composable
@@ -106,10 +107,8 @@ fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, badge: Int = 
 
 @Composable
 fun StatCard(icon: ImageVector, color: Color, label: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    Column(
-        modifier.cardSurface().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    val base = if (onClick != null) modifier.pressable(onClick = onClick) else modifier
+    Column(base.cardSurface().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         IconBubble(icon, color, 38)
         Text(label, style = AppText.small, color = Site.colors.muted, maxLines = 1)
         Text(value, style = AppText.figure, color = Site.colors.ink, maxLines = 1)
@@ -132,39 +131,50 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, icon: ImageVector? = null) {
     val c = Site.colors
+    val glow = if (enabled) modifier.shadow(10.dp, ButtonShape, clip = false, ambientColor = c.accent, spotColor = c.accent) else modifier
     Row(
-        modifier
+        glow
             .heightIn(min = 54.dp)
+            .pressable(enabled = enabled && !busy, onClick = onClick)
             .clip(ButtonShape)
             .background(if (enabled) brandBrush() else Brush.linearGradient(listOf(c.rule, c.rule)))
-            .clickable(enabled = enabled && !busy, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (enabled) 0.18f else 0f), Color.Transparent)))
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (busy) {
+            Spinner(Color.White)
+        } else {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = if (enabled) Color.White else c.muted)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(text, style = AppText.button, color = if (enabled) Color.White else c.muted)
+        }
+    }
+}
+
+/** The quieter button: a pale indigo fill. */
+@Composable
+fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+    val c = Site.colors
+    Row(
+        modifier.heightIn(min = 50.dp).pressable(enabled = enabled, onClick = onClick).clip(ButtonShape).background(c.soft).padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = if (enabled) Color.White else c.muted)
-            Spacer(Modifier.width(10.dp))
+            Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Text(if (busy) "Please wait…" else text, style = AppText.button, color = if (enabled) Color.White else c.muted)
-    }
-}
-
-@Composable
-fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val c = Site.colors
-    Box(
-        modifier.heightIn(min = 48.dp).clip(ButtonShape).background(c.card).border(1.dp, c.rule, ButtonShape)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
         Text(text, style = AppText.button, color = if (enabled) c.accent else c.muted)
     }
 }
 
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Accent) {
-    Box(modifier.heightIn(min = 40.dp).clip(Pill).clickable(onClick = onClick).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.heightIn(min = 40.dp).pressable(onClick = onClick).clip(Pill).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
         Text(text, style = AppText.bodyStrong, color = if (tone == Tone.Ink) Site.colors.accent else toneColor(tone))
     }
 }
@@ -173,12 +183,14 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun Choice(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Site.colors
+    val fill by animateColorAsState(if (selected) c.accent else c.card, label = "chip")
+    val ink by animateColorAsState(if (selected) Color.White else c.ink, label = "chipText")
     Box(
-        modifier.heightIn(min = 40.dp).clip(Pill).background(if (selected) c.accent else c.card)
-            .border(1.dp, if (selected) c.accent else c.rule, Pill).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.heightIn(min = 42.dp).pressable(onClick = onClick).clip(Pill).background(fill)
+            .border(1.dp, if (selected) Color.Transparent else c.rule, Pill).padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = AppText.bodyStrong, color = if (selected) Color.White else c.ink, maxLines = 1)
+        Text(text, style = AppText.bodyStrong, color = ink, maxLines = 1)
     }
 }
 
@@ -289,34 +301,11 @@ fun Avatar(name: String, size: Int = 44) {
 /** A square coloured tile with a word under it, for the feature grid. */
 @Composable
 fun Tile(icon: ImageVector, color: Color, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(color.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+    Column(modifier.pressable(onClick = onClick).clip(RoundedCornerShape(16.dp)).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(color.copy(alpha = 0.20f), color.copy(alpha = 0.09f)))), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(25.dp))
         }
         Text(label, style = AppText.nav, color = Site.colors.ink, textAlign = TextAlign.Center, maxLines = 2)
-    }
-}
-
-class NavItem(val icon: ImageVector, val label: String)
-
-/** The bottom bar: a white sheet, a picture and a word for each place; the current one is indigo. */
-@Composable
-fun BottomNav(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit) {
-    val c = Site.colors
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    Row(
-        Modifier.fillMaxWidth().shadow(16.dp, shape, clip = false, ambientColor = Color(0x262A2F7A), spotColor = Color(0x332A2F7A))
-            .clip(shape).background(c.card).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp),
-    ) {
-        items.forEachIndexed { i, item ->
-            val on = i == selected
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onSelect(i) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.clip(Pill).background(if (on) c.soft else Color.Transparent).padding(horizontal = 16.dp, vertical = 3.dp)) {
-                    Icon(item.icon, contentDescription = null, tint = if (on) c.accent else c.muted, modifier = Modifier.size(22.dp))
-                }
-                Text(item.label, style = AppText.nav, color = if (on) c.accent else c.muted, maxLines = 1)
-            }
-        }
     }
 }
 

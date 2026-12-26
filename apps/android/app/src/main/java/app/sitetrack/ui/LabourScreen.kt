@@ -1,5 +1,14 @@
 package app.sitetrack.ui
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import android.os.BatteryManager
+import android.content.Context
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
@@ -56,37 +65,78 @@ fun LabourShell(vm: AppViewModel) {
     val working = today?.checkIn?.inside == true && today.checkOut == null
     // Location is shared only between Check in and Check out, with a notification showing the whole time.
     LaunchedEffect(link.orgId, working) {
-        if (working) ShiftService.start(context, link.orgId) else ShiftService.stop(context)
+        if (working) {
+            ShiftService.start(context, link.orgId)
+            sendPosition(vm, context, link.orgId)
+        } else {
+            ShiftService.stop(context)
+        }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            when (page) {
-                "requests" -> MyRequests(vm, link) { page = "" }
-                "tasks" -> MyTasks(vm, link) { page = "" }
-                "photos" -> MyPhotos(vm, link) { page = "" }
-                "slip" -> SlipScreen(vm, slipPath) { page = "" }
-                else -> when (tab) {
-                    0 -> LabourHome(vm, link) { page = it }
-                    1 -> LabourHistory(vm, link)
-                    2 -> LabourEarnings(vm, link) {
-                        slipPath = it
-                        page = "slip"
+    val items = listOf(
+        DockItem(Icn.House, L("Home", "होम")),
+        DockItem(Icn.History, L("History", "इतिहास")),
+        DockItem(Icn.IndianRupee, L("Earnings", "कमाई")),
+        DockItem(Icn.User, L("Profile", "प्रोफ़ाइल")),
+    )
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            val forward = if (targetState.isNotEmpty()) 1 else -1
+            (slideInHorizontally(tween(300)) { forward * it / 3 } + fadeIn(tween(260))) togetherWith
+                (slideOutHorizontally(tween(300)) { -forward * it / 4 } + fadeOut(tween(160)))
+        },
+        label = "page",
+    ) { shown ->
+        if (shown.isEmpty()) {
+            DockedPage(items, tab, { tab = it }) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(tween(280)) { dir * it / 6 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(280)) { -dir * it / 6 } + fadeOut(tween(120)))
+                    },
+                    label = "labourTab",
+                ) { t ->
+                    Box(Modifier.fillMaxSize()) {
+                        when (t) {
+                            0 -> LabourHome(vm, link) { page = it }
+                            1 -> LabourHistory(vm, link)
+                            2 -> LabourEarnings(vm, link) {
+                                slipPath = it
+                                page = "slip"
+                            }
+                            else -> LabourProfile(vm, link) { page = it }
+                        }
                     }
-                    else -> LabourProfile(vm, link) { page = it }
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize().background(Site.colors.paper)) {
+                when (shown) {
+                    "requests" -> MyRequests(vm, link) { page = "" }
+                    "tasks" -> MyTasks(vm, link) { page = "" }
+                    "photos" -> MyPhotos(vm, link) { page = "" }
+                    else -> SlipScreen(vm, slipPath) { page = "" }
                 }
             }
         }
-        if (page.isEmpty()) {
-            val items = listOf(
-                NavItem(Icn.House, L("Home", "होम")),
-                NavItem(Icn.History, L("History", "इतिहास")),
-                NavItem(Icn.IndianRupee, L("Earnings", "कमाई")),
-                NavItem(Icn.User, L("Profile", "प्रोफ़ाइल")),
-            )
-            BottomNav(items, tab) { tab = it }
-        }
     }
+}
+
+/** One position, read now, so the contractor's map updates as soon as the app is opened on shift. */
+@SuppressLint("MissingPermission")
+private fun sendPosition(vm: AppViewModel, context: Context, orgId: String) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+    LocationServices.getFusedLocationProviderClient(context)
+        .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token)
+        .addOnSuccessListener { l ->
+            if (l != null) {
+                val battery = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                vm.ping(JSONObject().put("org_id", orgId).put("latitude", l.latitude).put("longitude", l.longitude).put("accuracy_m", l.accuracy.toInt()).put("battery", battery))
+            }
+        }
 }
 
 @Composable
@@ -95,7 +145,7 @@ private fun NotLinked(vm: AppViewModel, loading: Boolean, error: Msg?) {
         ScreenHeader(L("Welcome", "स्वागत है"))
         if (error != null) Banner(msgText(error), Tone.Kiln, onClick = { vm.loadWork() })
         if (loading) {
-            Hint(L("Loading…", "लोड हो रहा है…"))
+            LogoLoader()
         } else {
             Card {
                 Text(L("You are not on a worker list yet", "आप अभी किसी कामगार सूची में नहीं हैं"), style = AppText.heading, color = Site.colors.ink)
@@ -185,10 +235,18 @@ private fun LabourHome(vm: AppViewModel, link: WorkLink, goTo: (String) -> Unit)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader(link.workerName, subtitle = greeting()) {
-            IconBtn(Icn.Bell, "My requests", { goTo("requests") })
+            Row {
+                ThemeButton(vm)
+                IconBtn(Icn.Bell, "My requests", { goTo("requests") })
+            }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("ID: ${link.workerCode} · ${link.orgName}", style = AppText.small, color = c.muted)
+            if (work.links.size > 1) {
+                Chips { work.links.forEach { l -> Choice(l.orgName, l.orgId == link.orgId, { vm.selectWork(l.orgId) }) } }
+            }
+            MyDay(vm, link)
+            Notices(vm, link)
             Row(Modifier.fillMaxWidth().clip(CardShape).background(brandBrush()).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(L("Today's status", "आज की स्थिति"), style = AppText.body, color = Color.White.copy(alpha = 0.85f))
@@ -221,7 +279,7 @@ private fun LabourHome(vm: AppViewModel, link: WorkLink, goTo: (String) -> Unit)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Icn.Clock, c.accent, L("Worked today (h)", "आज काम (घंटे)"), hours((seconds / 60).toInt()), Modifier.weight(1f))
-                StatCard(Icn.AlarmClock, c.ochre, L("Overtime (h)", "ओवरटाइम (घंटे)"), hours(dayRow?.optInt("ot_minutes") ?: 0), Modifier.weight(1f))
+                StatCard(Icn.AlarmClock, c.ochre, L("Extra hours", "अतिरिक्त घंटे"), hours(dayRow?.optInt("ot_minutes") ?: 0), Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Icn.IndianRupee, c.green, L("Today's earnings", "आज की कमाई"), rupees(dayRow?.long("earned_paise") ?: 0L), Modifier.weight(1f))
@@ -249,7 +307,7 @@ private fun LabourHome(vm: AppViewModel, link: WorkLink, goTo: (String) -> Unit)
                     Spacer(Modifier.weight(1f))
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            DockSpace()
         }
     }
 
@@ -373,6 +431,7 @@ private fun LabourHistory(vm: AppViewModel, link: WorkLink) {
                 }
             }
             DaysCard(days)
+            DockSpace()
         }
     }
 }
@@ -413,12 +472,12 @@ private fun LabourEarnings(vm: AppViewModel, link: WorkLink, openSlip: (String) 
                     Text(L("Total earnings", "कुल कमाई"), style = AppText.body, color = c.muted)
                     Text(rupees(earned + t.long("bonus_paise")), style = AppText.hero, color = c.ink)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Split(L("Normal", "सामान्य"), rupees(earned - overtime), Modifier.weight(1f))
-                        Split(L("Overtime", "ओवरटाइम"), rupees(overtime), Modifier.weight(1f))
+                        Split(L("Normal work", "सामान्य काम"), rupees(earned - overtime), Modifier.weight(1f))
+                        Split(L("Extra hours", "अतिरिक्त घंटे"), rupees(overtime), Modifier.weight(1f))
                     }
                     InfoRow(L("Working days", "काम के दिन"), (t.optInt("present") + t.optInt("half")).toString())
                     InfoRow(L("Normal hours", "सामान्य घंटे"), hours(t.optInt("normal_minutes")))
-                    InfoRow(L("Overtime hours", "ओवरटाइम घंटे"), hours(t.optInt("ot_minutes")))
+                    InfoRow(L("Extra hours", "अतिरिक्त घंटे"), hours(t.optInt("ot_minutes")))
                     InfoRow(L("Advances", "एडवांस"), rupees(t.long("advance_paise")))
                     InfoRow(L("Deductions", "कटौती"), rupees(t.long("deduction_paise")))
                     InfoRow(L("Paid to you", "आपको मिला"), rupees(t.long("paid_paise")))
@@ -434,7 +493,7 @@ private fun LabourEarnings(vm: AppViewModel, link: WorkLink, openSlip: (String) 
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            DockSpace()
         }
     }
 }
@@ -478,6 +537,7 @@ private fun LabourProfile(vm: AppViewModel, link: WorkLink, goTo: (String) -> Un
             }
             GhostButton(L("My requests", "मेरे अनुरोध"), { goTo("requests") }, Modifier.fillMaxWidth())
             GhostButton(L("My tasks", "मेरे काम"), { goTo("tasks") }, Modifier.fillMaxWidth())
+            ThemeCard(vm)
             Card {
                 SectionLabel(L("Language", "भाषा"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -489,7 +549,7 @@ private fun LabourProfile(vm: AppViewModel, link: WorkLink, goTo: (String) -> Un
                 ShiftService.stop(context)
                 vm.signOut()
             }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
+            DockSpace()
         }
     }
 }
@@ -531,6 +591,60 @@ private fun MyTasks(vm: AppViewModel, link: WorkLink, back: () -> Unit) {
         }, { editing = null }) {
             Text(L("How much is done?", "कितना काम हुआ?"), style = AppText.body, color = Site.colors.muted)
             ProgressChips(progress) { progress = it }
+        }
+    }
+}
+
+/** The worker's own say about today. The contractor approves it, and any difference is flagged to them. */
+@Composable
+private fun MyDay(vm: AppViewModel, link: WorkLink) {
+    val today = link.history.firstOrNull()
+    val said = today?.reportStatus
+    val answered = today?.reportResolution != null && today.reportResolution != "pending"
+    val mark = today?.mark
+    val c = Site.colors
+    val sent = L("Sent to contractor", "ठेकेदार को भेज दिया")
+    fun say(status: String) {
+        val body = JSONObject().put("org_id", link.orgId).put("status", status)
+        vm.act("POST", "/v1/me/attendance", body, sent) { vm.loadWork() }
+    }
+    Card {
+        SectionLabel(L("My attendance today", "आज मेरी हाज़िरी"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigMark(Icn.Check, L("Present", "हाज़िर"), Tone.Green, said == "present", Modifier.weight(1f), !answered) { say("present") }
+            BigMark(Icn.Clock, L("Half day", "आधा दिन"), Tone.Ochre, said == "half", Modifier.weight(1f), !answered) { say("half") }
+            BigMark(Icn.X, L("Absent", "गैरहाज़िर"), Tone.Kiln, said == "absent", Modifier.weight(1f), !answered) { say("absent") }
+        }
+        val line = when {
+            said != null && mark != null && mark != said && !answered -> L("Contractor marked ${markName(mark)}. They will check it.", "ठेकेदार ने ${markName(mark)} लिखा है। वे जाँचेंगे।")
+            said != null && answered && today?.reportResolution == "accepted" -> L("Approved by contractor ✓", "ठेकेदार ने मंज़ूर किया ✓")
+            said != null && answered -> L("Contractor kept: ", "ठेकेदार ने रखा: ") + markName(mark ?: "")
+            said != null && mark == said -> L("Contractor agrees ✓", "ठेकेदार सहमत ✓")
+            said != null -> L("Waiting for contractor to approve…", "ठेकेदार की मंज़ूरी बाकी…")
+            mark != null -> L("Contractor marked: ", "ठेकेदार ने लिखा: ") + markName(mark)
+            else -> L("Tap one. Your contractor will approve it.", "एक चुनें। ठेकेदार मंज़ूर करेंगे।")
+        }
+        Text(line, style = AppText.small, color = if (said != null && mark != null && mark != said) c.kiln else c.muted)
+    }
+}
+
+/** Messages from the contractor. */
+@Composable
+private fun Notices(vm: AppViewModel, link: WorkLink) {
+    val load = useLoad(vm, "/v1/me/notices?org_id=${link.orgId}")
+    val items = load.data?.list("notices") ?: emptyList()
+    val c = Site.colors
+    if (items.isEmpty()) return
+    Card(Modifier.appear()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBubble(Icn.Megaphone, c.ochre, 36)
+            RowSpacer(10)
+            SectionLabel(L("From your contractor", "ठेकेदार का संदेश"))
+        }
+        items.take(3).forEachIndexed { i, n ->
+            if (i > 0) Rule()
+            Text(n.text("message"), style = AppText.body, color = c.ink)
+            Text(dayTitle(n.text("created_at").take(10)), style = AppText.small, color = c.muted)
         }
     }
 }

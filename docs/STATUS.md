@@ -1,4 +1,14 @@
-# Status  (updated 24 Dec 2026)
+# Status  (updated 26 Dec 2026)
+
+## 0.5.0: polish, dark mode and two-way attendance
+- New logo and launcher icon; light and dark looks (More -> Look, or the sun/moon button); animations and skeleton loading.
+- Glass dock: tap, or press and slide. Real blur on Android 12+, frosted tint below that.
+- Attendance: Present / Half day / Absent buttons per worker, mark everyone, same as the day before, share the day,
+  "extra hours" instead of "OT", change a worker's site from the register.
+- Workers report their own day; the contractor approves or keeps their own mark; clashes are flagged (Approvals).
+- Payments screen with number pad; redesigned salary slip and A4 PDF; expenses; notices to workers.
+- Live map: everyone on it at once, who has not checked in, today's route (every 3 min while travelling).
+- Backend 52 tests pass; app type-checked against stand-in libraries, first real build is on GitHub.
 
 ## 0.4.0: new design and most of the daily features
 - **Contractor:** home dashboard, attendance with overtime, worker list and worker page (wage, advance, payment, bonus,

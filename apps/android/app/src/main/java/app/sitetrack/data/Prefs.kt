@@ -43,6 +43,11 @@ class Prefs(context: Context) {
         get() = sp.getString("name", null)
         set(v) { sp.edit().putString("name", v).apply() }
 
+    /** "system", "light" or "dark". */
+    var theme: String
+        get() = sp.getString("theme", "system") ?: "system"
+        set(v) { sp.edit().putString("theme", v).apply() }
+
     fun clearSession() {
         sp.edit().remove("access").remove("access_exp").remove("refresh").remove("device").remove("org").apply()
     }

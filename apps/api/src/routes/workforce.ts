@@ -376,10 +376,13 @@ workforceRoutes.get("/attendance", requirePermission("attendance.read"), async (
     `SELECT w.id, w.worker_code, w.full_name, w.skill, w.current_site_id, w.status AS worker_status,
             a.status AS mark, a.note, a.site_id AS marked_site_id, a.marked_at, a.locked_at, u.display_name AS marked_by,
             k.at AS self_in_at, k.inside AS self_in_inside, k.distance_m AS self_in_distance, a.ot_minutes,
-            (SELECT COUNT(*) FROM requests r WHERE r.org_id = w.org_id AND r.org_worker_id = w.id AND r.kind = 'leave' AND r.status = 'approved' AND ?2 BETWEEN r.from_date AND r.to_date) AS on_leave
+            (SELECT COUNT(*) FROM requests r WHERE r.org_id = w.org_id AND r.org_worker_id = w.id AND r.kind = 'leave' AND r.status = 'approved' AND ?2 BETWEEN r.from_date AND r.to_date) AS on_leave,
+            r2.id AS report_id, r2.status AS report_status, r2.resolution AS report_resolution, w.current_site_id AS site_id,
+            (SELECT name FROM sites WHERE org_id = w.org_id AND id = w.current_site_id) AS site_name
        FROM org_workers w
        LEFT JOIN attendance_days a ON a.org_id = w.org_id AND a.org_worker_id = w.id AND a.work_date = ?2
        LEFT JOIN users u ON u.id = a.marked_by_user_id
+       LEFT JOIN self_reports r2 ON r2.org_id = w.org_id AND r2.org_worker_id = w.id AND r2.work_date = ?2
        LEFT JOIN self_checks k ON k.id = (SELECT id FROM self_checks WHERE org_id = w.org_id AND org_worker_id = w.id AND work_date = ?2 AND kind = 'in' ORDER BY inside DESC, at DESC LIMIT 1)
       WHERE w.org_id = ?1 AND (w.status = 'active' OR a.id IS NOT NULL) AND (?3 IS NULL OR w.current_site_id = ?3)
       ORDER BY w.full_name COLLATE NOCASE, w.worker_code LIMIT 500`,
@@ -447,7 +450,7 @@ workforceRoutes.put("/attendance/:date", requirePermission("attendance.mark"), a
             `INSERT INTO attendance_days (id, org_id, org_worker_id, work_date, status, site_id, note, source, marked_by_user_id, marked_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'supervisor', ?8, ?9)
              ON CONFLICT (org_id, org_worker_id, work_date) DO UPDATE SET
-               status = excluded.status, site_id = excluded.site_id, note = excluded.note, source = excluded.source,
+               status = excluded.status, site_id = excluded.site_id, note = excluded.note, source = excluded.source, ot_minutes = CASE WHEN excluded.status = 'absent' THEN 0 ELSE ot_minutes END,
                marked_by_user_id = excluded.marked_by_user_id, marked_at = excluded.marked_at
              WHERE attendance_days.locked_at IS NULL`,
           )

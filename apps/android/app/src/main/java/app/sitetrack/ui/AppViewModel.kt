@@ -35,7 +35,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class Tab { Home, Today, Workers, Sites, More }
+enum class Tab { Home, Today, Workers, Money, More }
 
 sealed interface Route {
     data object Tabs : Route
@@ -53,6 +53,10 @@ sealed interface Route {
     data object Live : Route
     data object Photos : Route
     data object Reports : Route
+    data object Sites : Route
+    data object Expenses : Route
+    data object Notices : Route
+    data object Approvals : Route
 }
 
 /** A message for the person: either one of our own (translated) strings, or plain text from the server. */
@@ -148,6 +152,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val pendingMarks = HashMap<String, Job>()
     private val history = ArrayList<Route>()
+    private val _theme = MutableStateFlow(prefs.theme)
+    val theme: StateFlow<String> = _theme
+    private val _success = MutableStateFlow<String?>(null)
+    val success: StateFlow<String?> = _success
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version
 
@@ -216,13 +224,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun errorMsg(e: ApiException): Msg = e.toMsg()
 
     /** Sends a change, then makes every open screen reload. */
-    fun act(method: String, path: String, body: JSONObject? = null, done: () -> Unit = {}) {
+    fun act(method: String, path: String, body: JSONObject? = null, success: String? = null, done: () -> Unit = {}) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             try {
                 api.call(method, path, body, idempotencyKey = if (method == "POST") UUID.randomUUID().toString() else null)
                 _version.update { it + 1 }
+                if (success != null) _success.value = success
                 done()
             } catch (e: ApiException) {
                 report(e)
@@ -421,6 +430,96 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pendingMarks[key] = viewModelScope.launch {
             delay(500)
             flush(s.date, listOf(workerId to next))
+        }
+    }
+
+    /** Sends the worker's position once, while on shift. Quietly does nothing if it fails. */
+    fun ping(body: JSONObject) {
+        viewModelScope.launch {
+            try {
+                api.call("POST", "/v1/me/pings", body)
+            } catch (_: ApiException) {
+                // The shift service will try again.
+            }
+        }
+    }
+
+    /** Adds a worker, then sets the wage if one was typed. */
+    fun addWorker(name: String, phone: String, siteId: String, dailyPaise: Long, success: String, done: () -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                val body = JSONObject().put("full_name", name)
+                if (phone.isNotBlank()) body.put("phone", phone)
+                if (siteId.isNotEmpty()) body.put("site_id", siteId)
+                val id = api.call("POST", "${base()}/workers", body, idempotencyKey = UUID.randomUUID().toString()).getJSONObject("worker").getString("id")
+                if (dailyPaise > 0) {
+                    api.call("PUT", "${base()}/workers/$id/wage", JSONObject().put("daily_paise", dailyPaise).put("ot_hour_paise", dailyPaise / 8).put("upi_id", JSONObject.NULL))
+                }
+                _success.value = success
+                done()
+            } catch (e: ApiException) {
+                report(e)
+            } finally {
+                _version.update { it + 1 }
+                loadWorkers()
+                _busy.value = false
+            }
+        }
+    }
+
+    fun setTheme(mode: String) {
+        prefs.theme = mode
+        _theme.value = mode
+    }
+
+    fun clearSuccess() { _success.value = null }
+
+    /** Sets one worker's mark; null clears it. Saved a moment after the last tap. */
+    fun mark(workerId: String, status: String?) {
+        if (!can("attendance.mark")) { showMessage(Msg.Res(R.string.err_no_permission)); return }
+        val s = _today.value
+        val row = s.rows.firstOrNull { it.workerId == workerId } ?: return
+        if (row.locked) return
+        setLocal(listOf(workerId), status, SaveState.Saving)
+        val key = "${s.date}|$workerId"
+        pendingMarks[key]?.cancel()
+        pendingMarks[key] = viewModelScope.launch {
+            delay(350)
+            flush(s.date, listOf(workerId to status))
+        }
+    }
+
+    /** Marks everyone shown, or only those not marked yet. */
+    fun markEveryone(status: String?, onlyUnmarked: Boolean) {
+        if (!can("attendance.mark")) { showMessage(Msg.Res(R.string.err_no_permission)); return }
+        val s = _today.value
+        val targets = s.rows.filter { !it.locked && (!onlyUnmarked || it.mark == null) && it.mark != status }.map { it.workerId }
+        applyMarks(s.date, targets.map { it to status })
+    }
+
+    /** Gives everyone not yet marked the same mark as the day before. */
+    fun copyYesterday(done: (Int) -> Unit) {
+        val s = _today.value
+        viewModelScope.launch {
+            try {
+                val rows = api.call("GET", "${base()}/attendance?date=${s.date.minusDays(1)}").getJSONArray("workers").mapObjects { AttendanceRow.from(it) }
+                val before = rows.associate { it.workerId to it.mark }
+                val marks = _today.value.rows.filter { !it.locked && it.mark == null && before[it.workerId] != null }.map { it.workerId to before[it.workerId] }
+                if (_today.value.date == s.date) applyMarks(s.date, marks)
+                done(marks.size)
+            } catch (e: ApiException) {
+                report(e)
+            }
+        }
+    }
+
+    private fun applyMarks(date: LocalDate, marks: List<Pair<String, String?>>) {
+        if (marks.isEmpty()) return
+        marks.groupBy { it.second }.forEach { (status, group) -> setLocal(group.map { it.first }, status, SaveState.Saving) }
+        viewModelScope.launch {
+            marks.chunked(100).forEach { chunk -> flush(date, chunk) }
         }
     }
 

@@ -4,7 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,7 +57,7 @@ fun useLoad(vm: AppViewModel, path: String): Loaded {
 @Composable
 fun LoadNote(l: Loaded) {
     l.error?.let { Banner(msgText(it), Tone.Kiln, onClick = l.retry) }
-    if (l.data == null && l.loading) Hint(L("Loading…", "लोड हो रहा है…"))
+    if (l.data == null && l.loading) Skeletons(3)
 }
 
 fun JSONObject.list(name: String): List<JSONObject> = optJSONArray(name)?.mapObjects { it } ?: emptyList()
@@ -93,16 +98,35 @@ fun MonthPicker(month: String, onChange: (String) -> Unit) {
 
 fun thisMonth(): String = YearMonth.from(istToday()).toString()
 
+/** A sheet that slides up from the bottom; used for every pop-up in the app. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = Site.colors.card,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    }
+}
+
 @Composable
 fun Dialog(title: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Site.colors.card,
-        title = { Text(title, style = AppText.heading, color = Site.colors.ink) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) },
-        confirmButton = { TextAction(confirm, onConfirm) },
-        dismissButton = { TextAction(L("Cancel", "रद्द करें"), onDismiss, tone = Tone.Muted) },
-    )
+    Sheet(onDismiss) {
+        Text(title, style = AppText.title, color = Site.colors.ink)
+        content()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton(L("Cancel", "रद्द करें"), onDismiss, Modifier.weight(1f))
+            PrimaryButton(confirm, onConfirm, Modifier.weight(1f))
+        }
+    }
 }
 
 private fun Context.tryStart(intent: Intent): Boolean = try {
@@ -133,4 +157,13 @@ fun shareFile(context: Context, file: File, mime: String) {
     val uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".files", file)
     val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.tryStart(Intent.createChooser(send, file.name))
+}
+
+fun openFile(context: Context, file: File, mime: String): Boolean {
+    val uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".files", file)
+    return context.tryStart(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+}
+
+fun shareText(context: Context, text: String) {
+    context.tryStart(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 }

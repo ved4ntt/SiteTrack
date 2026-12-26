@@ -8,6 +8,7 @@ import { withIdempotency } from "../lib/idempotency";
 import { nowIso, uuidv7 } from "../lib/ids";
 import type { AppEnv } from "../types";
 import { featureRoutes } from "./features";
+import { moreRoutes } from "./more";
 import { workforceRoutes } from "./workforce";
 
 export const orgRoutes = new Hono<AppEnv>();
@@ -19,6 +20,7 @@ orgRoutes.use("/:orgId/*", authenticate, requireOrg);
 // Workers, projects, sites and attendance live inside the same tenant gate.
 orgRoutes.route("/:orgId", workforceRoutes);
 orgRoutes.route("/:orgId", featureRoutes);
+orgRoutes.route("/:orgId", moreRoutes);
 
 orgRoutes.get("/:orgId", requirePermission("org.read"), (c) => {
   const org = c.get("org");

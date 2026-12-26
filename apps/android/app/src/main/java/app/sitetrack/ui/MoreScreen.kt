@@ -63,21 +63,27 @@ fun MoreScreen(vm: AppViewModel) {
             if (session.orgs.size > 1) {
                 Chips { session.orgs.forEach { o -> Choice(o.orgName, o.orgId == access.orgId, { vm.selectOrg(o.orgId) }) } }
             }
-            Card {
+            Card(Modifier.appear(1)) {
                 SectionLabel(L("Features", "सुविधाएँ"))
                 Row {
-                    Tile(Icn.ListChecks, c.accent, L("Attendance", "हाज़िरी"), Modifier.weight(1f)) { vm.selectTab(Tab.Today) }
-                    Tile(Icn.Map, c.green, L("Live location", "लाइव लोकेशन"), Modifier.weight(1f)) { vm.go(Route.Live) }
-                    Tile(Icn.Briefcase, c.ochre, L("Tasks", "काम"), Modifier.weight(1f)) { vm.go(Route.Tasks) }
+                    Tile(Icn.MapPin, c.ochre, L("Sites", "साइट"), Modifier.weight(1f)) { vm.go(Route.Sites) }
+                    Tile(Icn.Map, c.green, L("Live map", "लाइव नक्शा"), Modifier.weight(1f)) { vm.go(Route.Live) }
+                    Tile(Icn.CircleCheck, c.accent, L("Approvals", "मंज़ूरी"), Modifier.weight(1f)) { vm.go(Route.Approvals) }
                     Tile(Icn.HandCoins, c.accent, L("Requests", "अनुरोध"), Modifier.weight(1f)) { vm.go(Route.Requests) }
                 }
                 Row {
+                    Tile(Icn.Briefcase, c.ochre, L("Tasks", "काम"), Modifier.weight(1f)) { vm.go(Route.Tasks) }
+                    Tile(Icn.Wallet, c.green, L("Expenses", "खर्च"), Modifier.weight(1f)) { vm.go(Route.Expenses) }
+                    Tile(Icn.Megaphone, c.kiln, L("Notices", "सूचना"), Modifier.weight(1f)) { vm.go(Route.Notices) }
                     Tile(Icn.ImagePlus, c.ochre, L("Work photos", "काम की फ़ोटो"), Modifier.weight(1f)) { vm.go(Route.Photos) }
+                }
+                Row {
                     Tile(Icn.FileText, c.kiln, L("Reports", "रिपोर्ट"), Modifier.weight(1f)) { vm.go(Route.Reports) }
-                    Tile(Icn.MapPin, c.green, L("Add site", "साइट जोड़ें"), Modifier.weight(1f)) { vm.go(Route.NewSite) }
                     Tile(Icn.Smartphone, c.muted, L("Devices", "फ़ोन"), Modifier.weight(1f)) { vm.go(Route.Devices) }
+                    Spacer(Modifier.weight(2f))
                 }
             }
+            ThemeCard(vm)
             Card {
                 SectionLabel(L("Language", "भाषा"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -87,7 +93,7 @@ fun MoreScreen(vm: AppViewModel) {
             }
             GhostButton(L("Sign out", "साइन आउट"), { confirmSignOut = true }, Modifier.fillMaxWidth())
             Text(stringResource(R.string.version_line, BuildConfig.VERSION_NAME) + " · © OpenStreetMap", style = AppText.small, color = c.muted)
-            Spacer(Modifier.height(16.dp))
+            DockSpace()
         }
     }
 
@@ -197,5 +203,15 @@ fun DevicesScreen(vm: AppViewModel) {
             }
             Rule(Modifier.padding(horizontal = 20.dp))
         }
+    }
+}
+
+/** Light, dark, or follow the phone. */
+@Composable
+fun ThemeCard(vm: AppViewModel) {
+    val mode by vm.theme.collectAsStateWithLifecycle()
+    Card {
+        SectionLabel(L("Look", "रंग-रूप"))
+        Segments(listOf("light" to L("☀ Light", "☀ उजला"), "dark" to L("☾ Dark", "☾ गहरा"), "system" to L("Phone", "फ़ोन जैसा")), mode) { vm.setTheme(it) }
     }
 }

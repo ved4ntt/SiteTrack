@@ -26,26 +26,33 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 
+/** Sites and who is on each today. Moving people between sites is one tap. */
 @Composable
 fun SitesScreen(vm: AppViewModel) {
     val load = useLoad(vm, "${vm.orgPath}/sites")
+    val roster = useLoad(vm, "${vm.orgPath}/roster")
     val context = LocalContext.current
     val canWrite = vm.can("projects.write")
+    val canMove = vm.can("workers.write")
     val sites = load.data?.list("sites") ?: emptyList()
+    val people = roster.data?.list("workers") ?: emptyList()
+    var adding by remember { mutableStateOf<JSONObject?>(null) }
     val c = Site.colors
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenHeader(L("Sites", "साइट")) {
+        ScreenHeader(L("Sites", "साइट"), onBack = { vm.back() }) {
             if (canWrite) IconBtn(Icn.Plus, "Add site", { vm.go(Route.NewSite) }, filled = true)
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LoadNote(load)
             if (sites.isEmpty() && load.data != null) Hint(L("No sites yet. Tap + to add one.", "अभी कोई साइट नहीं। जोड़ने के लिए + दबाएँ।"))
-            sites.forEach { s ->
-                Card {
+            sites.forEachIndexed { i, s ->
+                val here = people.filter { it.text("site_id") == s.text("id") }
+                Card(Modifier.appear(i)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBubble(Icn.MapPin, c.accent)
                         RowSpacer()
@@ -54,15 +61,76 @@ fun SitesScreen(vm: AppViewModel) {
                             val line = listOf(s.text("client_name"), s.text("address")).filter { it.isNotEmpty() }.joinToString(" · ")
                             if (line.isNotEmpty()) Text(line, style = AppText.small, color = c.muted)
                         }
+                        Stamp(here.size.toString() + L(" people", " लोग"), Tone.Accent)
                     }
-                    InfoRow(L("Workers", "कामगार"), s.optInt("worker_count").toString())
-                    InfoRow(L("Shift", "शिफ़्ट"), s.text("shift_start") + " – " + s.text("shift_end"))
-                    InfoRow(L("Area radius", "इलाके की त्रिज्या"), s.optInt("radius_m").toString() + " m")
-                    TextAction(L("View on map ›", "नक्शे पर देखें ›"), { openMap(context, s.optDouble("latitude"), s.optDouble("longitude"), s.text("name")) })
+                    Text(L("Shift ", "शिफ़्ट ") + s.text("shift_start") + " – " + s.text("shift_end") + " · " + s.optInt("radius_m") + " m", style = AppText.small, color = c.muted)
+                    if (here.isNotEmpty()) {
+                        Chips { here.forEach { w -> Choice(w.text("full_name"), false, { vm.go(Route.Profile(w.text("id"))) }) } }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canMove) PrimaryButton(L("Add people", "लोग जोड़ें"), { adding = s }, Modifier.weight(1f), icon = Icn.Users)
+                        GhostButton(L("Map", "नक्शा"), { openMap(context, s.optDouble("latitude"), s.optDouble("longitude"), s.text("name")) }, Modifier.weight(1f), icon = Icn.Navigation)
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    val target = adding
+    if (target != null) MoveHere(vm, target, people) { adding = null }
+}
+
+/** Tick the people who are working at this site today. */
+@Composable
+private fun MoveHere(vm: AppViewModel, site: JSONObject, people: List<JSONObject>, close: () -> Unit) {
+    val siteId = site.text("id")
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    val others = people.filter { it.text("site_id") != siteId }
+    val c = Site.colors
+    val moved = L("Moved to ", "भेज दिया: ") + site.text("name")
+    Sheet(close) {
+        Text(L("Who is working at ", "कौन काम करेगा: ") + site.text("name") + "?", style = AppText.title, color = c.ink)
+        if (others.isEmpty()) Text(L("Everyone is already here.", "सब पहले से यहीं हैं।"), style = AppText.body, color = c.muted)
+        if (others.size > 1) TextAction(L("Select all", "सब चुनें"), { picked = others.map { it.text("id") }.toSet() })
+        others.forEach { w ->
+            val id = w.text("id")
+            val on = id in picked
+            Row(Modifier.fillMaxWidth().pressable { picked = if (on) picked - id else picked + id }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(w.text("full_name"), 40)
+                RowSpacer()
+                Column(Modifier.weight(1f)) {
+                    Text(w.text("full_name"), style = AppText.bodyStrong, color = c.ink)
+                    Text(w.text("site_name").ifEmpty { L("No site", "कोई साइट नहीं") }, style = AppText.small, color = c.muted)
+                }
+                Stamp(if (on) "✓" else "+", if (on) Tone.Green else Tone.Muted, filled = on)
+            }
+        }
+        PrimaryButton(L("Move ", "भेजें ") + picked.size + L(" here", " लोग"), {
+            val body = JSONObject().put("worker_ids", JSONArray().apply { picked.forEach { put(it) } }).put("site_id", siteId)
+            vm.act("PUT", "${vm.orgPath}/assign", body, moved) { close() }
+        }, Modifier.fillMaxWidth(), enabled = picked.isNotEmpty())
+    }
+}
+
+/** Choose the site for one or more workers, for today onwards. */
+@Composable
+fun SitePicker(vm: AppViewModel, workerIds: List<String>, current: String, close: () -> Unit) {
+    val state by vm.sites.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.loadSites() }
+    val saved = L("Site changed", "साइट बदल दी")
+    fun pick(siteId: String?) {
+        val body = JSONObject().put("worker_ids", JSONArray().apply { workerIds.forEach { put(it) } }).put("site_id", siteId ?: JSONObject.NULL)
+        vm.act("PUT", "${vm.orgPath}/assign", body, saved) { close() }
+    }
+    Sheet(close) {
+        Text(L("Today's site", "आज की साइट"), style = AppText.title, color = Site.colors.ink)
+        state.sites.forEach { site ->
+            val on = site.id == current
+            if (on) PrimaryButton(site.name, close, Modifier.fillMaxWidth(), icon = Icn.Check) else GhostButton(site.name, { pick(site.id) }, Modifier.fillMaxWidth(), icon = Icn.MapPin)
+        }
+        if (state.sites.isEmpty()) Text(L("Add a site first.", "पहले साइट जोड़ें।"), style = AppText.body, color = Site.colors.muted)
+        TextAction(L("No site", "कोई साइट नहीं"), { pick(null) }, tone = Tone.Muted)
     }
 }
 

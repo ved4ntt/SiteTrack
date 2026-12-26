@@ -27,7 +27,7 @@ export const workedMinutes = (inAt: string | null, outAt: string | null) =>
 export async function workerSummary(db: D1Database, orgId: string, workerId: string, month: string) {
   const worker = await db
     .prepare(
-      `SELECT x.*, s.name AS site_name, s.shift_start, s.shift_end, o.name AS org_name FROM (${MONEY_PER_WORKER}) x
+      `SELECT x.*, s.id AS current_site_id, s.name AS site_name, s.shift_start, s.shift_end, o.name AS org_name FROM (${MONEY_PER_WORKER}) x
          JOIN org_workers w2 ON w2.id = x.id JOIN organisations o ON o.id = w2.org_id
          LEFT JOIN sites s ON s.org_id = w2.org_id AND s.id = w2.current_site_id WHERE x.id = ?2`,
     )

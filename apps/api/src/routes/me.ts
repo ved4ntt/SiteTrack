@@ -55,6 +55,10 @@ meRoutes.get("/work", async (c) => {
       .prepare("SELECT work_date, kind, at, inside, distance_m FROM self_checks WHERE org_id = ?1 AND org_worker_id = ?2 AND work_date >= ?3 ORDER BY at")
       .bind(l.org_id, l.worker_id, since)
       .all<{ work_date: string; kind: "in" | "out"; at: string; inside: number; distance_m: number }>();
+    const reports = await db
+      .prepare("SELECT work_date, status, resolution FROM self_reports WHERE org_id = ?1 AND org_worker_id = ?2 AND work_date >= ?3")
+      .bind(l.org_id, l.worker_id, since)
+      .all<{ work_date: string; status: string; resolution: string }>();
     const history = Array.from({ length: 14 }, (_, i) => {
       const date = addDays(today, -i);
       const mine = checks.results.filter((x) => x.work_date === date);
@@ -62,7 +66,8 @@ meRoutes.get("/work", async (c) => {
       const inRow = mine.find((x) => x.kind === "in" && x.inside === 1) ?? mine.filter((x) => x.kind === "in").pop();
       const outRow = mine.find((x) => x.kind === "out");
       const shape = (x: typeof inRow) => (x ? { at: x.at, inside: x.inside === 1, distance_m: x.distance_m } : null);
-      return { date, mark: days.results.find((x) => x.work_date === date)?.status ?? null, in: shape(inRow), out: shape(outRow) };
+      const report = reports.results.find((x) => x.work_date === date);
+      return { date, mark: days.results.find((x) => x.work_date === date)?.status ?? null, in: shape(inRow), out: shape(outRow), report: report ? { status: report.status, resolution: report.resolution } : null };
     });
     links.push({
       org_id: l.org_id,
@@ -230,4 +235,27 @@ meRoutes.post("/pings", async (c) => {
     )
     .run();
   return c.json({ tracking: true });
+});
+
+/** The worker's own say about today; the contractor approves it or keeps their own mark. */
+meRoutes.post("/attendance", async (c) => {
+  const body = await readJson(c);
+  const link = await myLink(c.env.DB, c.get("auth").userId, requiredText(body.org_id, "org_id", 60));
+  const status = oneOf(body, "status", ["present", "half", "absent"] as const);
+  const date = istToday();
+  const old = await c.env.DB.prepare("SELECT resolution FROM self_reports WHERE org_id = ?1 AND org_worker_id = ?2 AND work_date = ?3").bind(link.org_id, link.worker_id, date).first<{ resolution: string }>();
+  if (old && old.resolution !== "pending") throw new ApiError(409, "already_answered", "Your contractor has already answered for today.");
+  await c.env.DB.prepare(
+    `INSERT INTO self_reports (id, org_id, org_worker_id, work_date, status, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT (org_id, org_worker_id, work_date) DO UPDATE SET status = excluded.status, note = excluded.note, created_at = excluded.created_at`,
+  )
+    .bind(uuidv7(), link.org_id, link.worker_id, date, status, textValue(body.note, "note", 200), nowIso())
+    .run();
+  return c.json({ ok: true }, 201);
+});
+
+meRoutes.get("/notices", async (c) => {
+  const link = await myLink(c.env.DB, c.get("auth").userId, c.req.query("org_id") ?? "");
+  const { results } = await c.env.DB.prepare("SELECT id, message, created_at FROM notices WHERE org_id = ?1 ORDER BY created_at DESC LIMIT 5").bind(link.org_id).all();
+  return c.json({ notices: results });
 });

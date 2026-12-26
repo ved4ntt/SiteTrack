@@ -1,5 +1,6 @@
 package app.sitetrack.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -44,7 +45,11 @@ fun WorkersScreen(vm: AppViewModel) {
     val load = useLoad(vm, "${vm.orgPath}/roster")
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("all") }
-    LaunchedEffect(Unit) { vm.loadWorkers() }
+    var adding by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        vm.loadWorkers()
+        vm.loadSites()
+    }
     val canWrite = vm.can("workers.write")
     val q = query.trim().lowercase()
     val shown = (load.data?.list("workers") ?: emptyList()).filter { w ->
@@ -61,7 +66,7 @@ fun WorkersScreen(vm: AppViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             ScreenHeader(L("Workers", "कामगार")) {
-                if (canWrite) IconBtn(Icn.Plus, "Add worker", { vm.go(Route.WorkerForm(null)) }, filled = true)
+                if (canWrite) IconBtn(Icn.Plus, "Add worker", { adding = true }, filled = true)
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(L("Search workers", "कामगार खोजें"), query, { query = it }, placeholder = L("Name, code or number", "नाम, कोड या नंबर"))
@@ -72,21 +77,59 @@ fun WorkersScreen(vm: AppViewModel) {
                     Choice(L("Absent", "गैरहाज़िर"), filter == "absent", { filter = "absent" })
                     Choice(L("To pay", "देना है"), filter == "due", { filter = "due" })
                 }
-                if (canWrite) TextAction(L("Add many at once", "एक साथ कई जोड़ें"), { vm.go(Route.WorkersPaste) })
             }
             LoadNote(load)
         }
         if (shown.isEmpty() && load.data != null) item { Hint(L("No workers to show.", "दिखाने के लिए कोई कामगार नहीं।")) }
-        items(shown, key = { it.text("id") }) { w -> WorkerRow(w) { vm.go(Route.Profile(w.text("id"))) } }
-        item { Spacer(Modifier.height(16.dp)) }
+        itemsIndexed(shown, key = { _, w -> w.text("id") }) { i, w -> WorkerRow(w, i) { vm.go(Route.Profile(w.text("id"))) } }
+        item { DockSpace() }
+    }
+    if (adding) QuickAdd(vm) { adding = false }
+}
+
+/** The few things needed to start: name, number, wage and site. More can be edited later. */
+@Composable
+private fun QuickAdd(vm: AppViewModel, close: () -> Unit) {
+    val sites by vm.sites.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var wage by remember { mutableStateOf("") }
+    var site by remember { mutableStateOf("") }
+    val c = Site.colors
+    val added = L("Worker added", "कामगार जुड़ गया")
+    val needName = L("Type the name", "नाम लिखें")
+    var problem by remember { mutableStateOf("") }
+
+    Sheet(close) {
+        Text(L("Add a worker", "कामगार जोड़ें"), style = AppText.title, color = c.ink)
+        Field(L("Name", "नाम"), name, { name = it.take(80) })
+        Field(L("Mobile number (to sign in on their phone)", "मोबाइल नंबर (अपने फ़ोन पर साइन इन के लिए)"), phone, { phone = it.take(16) }, keyboardType = KeyboardType.Phone)
+        Field(L("Wage for one day (₹)", "एक दिन की मज़दूरी (₹)"), wage, { wage = it.take(7) }, keyboardType = KeyboardType.Decimal)
+        Chips { listOf(400, 500, 600, 700, 800, 1000).forEach { r -> Choice("₹$r", wage == "$r", { wage = "$r" }) } }
+        if (sites.sites.isNotEmpty()) {
+            Text(L("Works at", "कहाँ काम करेगा"), style = AppText.small, color = c.muted)
+            Chips { sites.sites.forEach { s -> Choice(s.name, site == s.id, { site = if (site == s.id) "" else s.id }) } }
+        }
+        if (problem.isNotEmpty()) Text(problem, style = AppText.body, color = c.kiln)
+        PrimaryButton(L("Add worker", "कामगार जोड़ें"), {
+            if (name.isBlank()) {
+                problem = needName
+            } else {
+                vm.addWorker(name.trim(), phone.trim(), site, toPaise(wage), added) { close() }
+            }
+        }, Modifier.fillMaxWidth(), icon = Icn.Plus)
+        TextAction(L("Add many at once", "एक साथ कई जोड़ें"), {
+            close()
+            vm.go(Route.WorkersPaste)
+        })
     }
 }
 
 @Composable
-private fun WorkerRow(w: JSONObject, onClick: () -> Unit) {
+private fun WorkerRow(w: JSONObject, index: Int, onClick: () -> Unit) {
     val c = Site.colors
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().cardSurface().clickable(onClick = onClick).padding(14.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).appear(index).fillMaxWidth().pressable(onClick = onClick).cardSurface().padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(w.text("full_name"))
@@ -107,7 +150,7 @@ private fun WorkerRow(w: JSONObject, onClick: () -> Unit) {
 fun StateDot(state: String) {
     when (state) {
         "working" -> StatusDot(L("Working", "काम पर"), Tone.Green)
-        "overtime" -> StatusDot(L("On overtime", "ओवरटाइम"), Tone.Ochre)
+        "overtime" -> StatusDot(L("Extra hours", "अतिरिक्त घंटे"), Tone.Ochre)
         "checked_out" -> StatusDot(L("Checked out", "चले गए"), Tone.Muted)
         "present" -> StatusDot(L("Present", "हाज़िर"), Tone.Green)
         "half" -> StatusDot(L("Half day", "आधा दिन"), Tone.Ochre)

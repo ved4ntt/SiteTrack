@@ -26,12 +26,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Runs only between Check in and Check out. Sends the worker's position about every 30 minutes and shows a
- * notification the whole time, so nobody is tracked without knowing.
+ * Runs only between Check in and Check out, with a notification the whole time, so nobody is tracked without
+ * knowing. Sends the position about every 30 minutes at a site, and every few minutes while travelling, so the
+ * contractor's map can draw the route.
  */
 class ShiftService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var callback: LocationCallback? = null
+    private var moving = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,24 +54,33 @@ class ShiftService : Service() {
             .build()
         try {
             ServiceCompat.startForeground(this, 1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            val client = LocationServices.getFusedLocationProviderClient(this)
-            callback?.let { client.removeLocationUpdates(it) }
-            val listener = object : LocationCallback() {
-                override fun onLocationResult(result: LocationResult) {
-                    val l = result.lastLocation ?: return
-                    send(orgId, l.latitude, l.longitude, l.accuracy.toInt())
-                }
-            }
-            callback = listener
-            val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 30 * 60_000L)
-                .setMinUpdateIntervalMillis(15 * 60_000L)
-                .build()
-            client.requestLocationUpdates(request, listener, Looper.getMainLooper())
+            listen(orgId, travelling = false)
         } catch (_: Exception) {
             // Without location permission there is nothing to do.
             stopSelf()
         }
         return START_REDELIVER_INTENT
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun listen(orgId: String, travelling: Boolean) {
+        val client = LocationServices.getFusedLocationProviderClient(this)
+        callback?.let { client.removeLocationUpdates(it) }
+        moving = travelling
+        val listener = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val l = result.lastLocation ?: return
+                send(orgId, l.latitude, l.longitude, l.accuracy.toInt())
+                // Faster than about 11 km/h means they are on the road.
+                val onRoad = l.hasSpeed() && l.speed > 3f
+                if (onRoad != moving) listen(orgId, onRoad)
+            }
+        }
+        callback = listener
+        val every = if (travelling) 3 * 60_000L else 30 * 60_000L
+        val priority = if (travelling) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        val request = LocationRequest.Builder(priority, every).setMinUpdateIntervalMillis(if (travelling) 2 * 60_000L else 5 * 60_000L).build()
+        client.requestLocationUpdates(request, listener, Looper.getMainLooper())
     }
 
     private fun send(orgId: String, lat: Double, lng: Double, accuracy: Int) {

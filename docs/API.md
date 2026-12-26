@@ -38,3 +38,9 @@ The register (`GET .../attendance`) also returns `self_in_at`, `self_in_inside`,
 ## Added in 0.4 (worker, under `/v1/me`)
 `GET summary?org_id&month`, `GET|POST requests`, `GET tasks`, `PATCH tasks/:id`, `POST photos`, `POST pings`
 (stored only while checked in). Money is in paise everywhere.
+
+## Added in 0.5
+Contractor: `GET money`, `GET|POST approvals {ids, accept}`, `PUT assign {worker_ids, site_id|null}`, `GET|POST expenses`,
+`POST expenses/:id/void`, `GET|POST notices`, `DELETE notices/:id`, `GET live/:workerId/trail`.
+`GET attendance` rows now include `report_id`, `report_status`, `report_resolution`, `site_id`, `site_name`.
+Worker: `POST /v1/me/attendance {org_id, status}`, `GET /v1/me/notices?org_id`.

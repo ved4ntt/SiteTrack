@@ -40,10 +40,14 @@ fun WorkerProfileScreen(vm: AppViewModel, workerId: String) {
     var giving by remember { mutableStateOf<String?>(null) }
     var editingWage by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
+    var moving by remember { mutableStateOf(false) }
     val w = load.data?.optJSONObject("worker")
     val t = load.data?.optJSONObject("totals")
     val c = Site.colors
-    LaunchedEffect(Unit) { vm.loadWorkers() }
+    LaunchedEffect(Unit) {
+        vm.loadWorkers()
+        vm.loadSites()
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val model = workers.workers.firstOrNull { it.id == workerId }
@@ -60,9 +64,14 @@ fun WorkerProfileScreen(vm: AppViewModel, workerId: String) {
                         Column(Modifier.weight(1f)) {
                             Text(w.text("full_name"), style = AppText.heading, color = c.ink)
                             Text(w.text("worker_code") + if (w.text("phone").isNotEmpty()) " · " + w.text("phone") else "", style = AppText.small, color = c.muted)
-                            if (w.text("site_name").isNotEmpty()) Text(w.text("site_name"), style = AppText.small, color = c.accent)
                         }
                         if (w.text("phone").isNotEmpty()) IconBtn(Icn.Phone, "Call", { dial(context, w.text("phone")) })
+                    }
+                    if (vm.can("workers.write")) {
+                        GhostButton(
+                            if (w.text("site_name").isEmpty()) L("Choose a site", "साइट चुनें") else L("Site: ", "साइट: ") + w.text("site_name") + L("  (change)", "  (बदलें)"),
+                            { moving = true }, Modifier.fillMaxWidth(), icon = Icn.MapPin,
+                        )
                     }
                 }
                 val balance = w.long("balance_paise")
@@ -86,7 +95,7 @@ fun WorkerProfileScreen(vm: AppViewModel, workerId: String) {
                         if (vm.can("payroll.prepare")) TextAction(L("Change", "बदलें"), { editingWage = true })
                     }
                     InfoRow(L("Per day", "प्रति दिन"), if (w.long("daily_paise") == 0L) L("Not set", "तय नहीं") else rupees(w.long("daily_paise")))
-                    InfoRow(L("Overtime per hour", "ओवरटाइम प्रति घंटा"), rupees(w.long("ot_hour_paise")))
+                    InfoRow(L("Extra hour rate", "अतिरिक्त घंटे की दर"), rupees(w.long("ot_hour_paise")))
                     if (w.text("upi_id").isNotEmpty()) InfoRow("UPI", w.text("upi_id"))
                 }
                 MonthPicker(month) { month = it }
@@ -94,7 +103,7 @@ fun WorkerProfileScreen(vm: AppViewModel, workerId: String) {
                     InfoRow(L("Days present", "हाज़िर दिन"), t.optInt("present").toString())
                     InfoRow(L("Half days", "आधे दिन"), t.optInt("half").toString())
                     InfoRow(L("Days absent", "गैरहाज़िर दिन"), t.optInt("absent").toString())
-                    InfoRow(L("Overtime hours", "ओवरटाइम घंटे"), hours(t.optInt("ot_minutes")))
+                    InfoRow(L("Extra hours", "अतिरिक्त घंटे"), hours(t.optInt("ot_minutes")))
                     Rule()
                     InfoRow(L("Earned", "कमाया"), rupees(t.long("earned_paise")))
                     InfoRow(L("Advances", "एडवांस"), rupees(t.long("advance_paise")), c.ochre)
@@ -125,8 +134,9 @@ fun WorkerProfileScreen(vm: AppViewModel, workerId: String) {
     }
 
     val kind = giving
-    if (kind != null && w != null) MoneyDialog(vm, workerId, kind, w) { giving = null }
+    if (kind != null && w != null) PaySheet(vm, w, kind) { giving = null }
     if (editingWage && w != null) WageDialog(vm, workerId, w) { editingWage = false }
+    if (moving && w != null) SitePicker(vm, listOf(workerId), w.text("current_site_id")) { moving = false }
     val entry = removing
     if (entry != null) {
         Dialog(L("Remove this entry?", "यह एंट्री हटाएँ?"), L("Remove", "हटाएँ"), { vm.act("POST", "${vm.orgPath}/entries/$entry/void") { removing = null } }, { removing = null }) {
@@ -148,7 +158,8 @@ fun DaysCard(days: List<JSONObject>) {
                 Column(Modifier.weight(1f)) {
                     Text(dayTitle(d.text("date")), style = AppText.bodyStrong, color = c.ink)
                     val times = if (d.text("in_at").isEmpty()) "" else clock(d.text("in_at")) + " – " + clock(d.text("out_at"))
-                    val ot = if (d.optInt("ot_minutes") > 0) "OT " + hours(d.optInt("ot_minutes")) else ""
+                    val extra = L("Extra ", "अतिरिक्त ")
+                    val ot = if (d.optInt("ot_minutes") > 0) extra + hours(d.optInt("ot_minutes")) else ""
                     val line = listOf(times, ot).filter { it.isNotEmpty() }.joinToString(" · ")
                     if (line.isNotEmpty()) Text(line, style = AppText.small, color = c.muted)
                 }
@@ -164,60 +175,23 @@ fun DaysCard(days: List<JSONObject>) {
 }
 
 @Composable
-private fun MoneyDialog(vm: AppViewModel, workerId: String, kind: String, worker: JSONObject, close: () -> Unit) {
-    val context = LocalContext.current
-    var amount by remember { mutableStateOf(if (kind == "payment") plain(worker.long("balance_paise").coerceAtLeast(0)) else "") }
-    var note by remember { mutableStateOf("") }
-    var method by remember { mutableStateOf("cash") }
-    val paid = kind == "payment" || kind == "advance"
-    Dialog(
-        entryName(kind),
-        L("Record", "दर्ज करें"),
-        {
-            val paise = toPaise(amount)
-            if (paise > 0) {
-                val body = JSONObject().put("kind", kind).put("amount_paise", paise)
-                if (paid) body.put("method", method)
-                if (note.isNotBlank()) body.put("note", note.trim())
-                vm.act("POST", "${vm.orgPath}/workers/$workerId/entries", body) { close() }
-            }
-        },
-        close,
-    ) {
-        Field(L("Amount (₹)", "रकम (₹)"), amount, { amount = it.take(9) }, keyboardType = KeyboardType.Decimal)
-        if (paid) {
-            Chips {
-                Choice(L("Cash", "नकद"), method == "cash", { method = "cash" })
-                Choice("UPI", method == "upi", { method = "upi" })
-                Choice(L("Bank", "बैंक"), method == "bank", { method = "bank" })
-            }
-            val upi = worker.text("upi_id")
-            if (method == "upi" && upi.isNotEmpty() && toPaise(amount) > 0) {
-                GhostButton(L("Open UPI app to pay", "भुगतान के लिए UPI ऐप खोलें"), { openUpi(context, upi, worker.text("full_name"), toPaise(amount)) }, Modifier.fillMaxWidth())
-                Text(L("Come back and press Record after the money has gone.", "पैसे जाने के बाद लौटकर ‘दर्ज करें’ दबाएँ।"), style = AppText.small, color = Site.colors.muted)
-            }
-        }
-        Field(L("Note (optional)", "नोट (वैकल्पिक)"), note, { note = it.take(200) }, capitalization = KeyboardCapitalization.Sentences)
-    }
-}
-
-@Composable
 private fun WageDialog(vm: AppViewModel, workerId: String, worker: JSONObject, close: () -> Unit) {
     var daily by remember { mutableStateOf(plain(worker.long("daily_paise"))) }
     var ot by remember { mutableStateOf(plain(worker.long("ot_hour_paise"))) }
     var upi by remember { mutableStateOf(worker.text("upi_id")) }
+    val saved = L("Wage saved", "मज़दूरी सेव हुई")
     Dialog(
         L("Wage", "मज़दूरी"),
         L("Save", "सेव करें"),
         {
             val body = JSONObject().put("daily_paise", toPaise(daily)).put("ot_hour_paise", toPaise(ot))
                 .put("upi_id", if (upi.isBlank()) JSONObject.NULL else upi.trim())
-            vm.act("PUT", "${vm.orgPath}/workers/$workerId/wage", body) { close() }
+            vm.act("PUT", "${vm.orgPath}/workers/$workerId/wage", body, saved) { close() }
         },
         close,
     ) {
         Field(L("Per day (₹)", "प्रति दिन (₹)"), daily, { daily = it.take(7) }, keyboardType = KeyboardType.Decimal)
-        Field(L("Overtime per hour (₹)", "ओवरटाइम प्रति घंटा (₹)"), ot, { ot = it.take(6) }, keyboardType = KeyboardType.Decimal)
+        Field(L("Each extra hour (₹)", "हर अतिरिक्त घंटे के (₹)"), ot, { ot = it.take(6) }, keyboardType = KeyboardType.Decimal)
         Field(L("UPI ID (optional)", "UPI ID (वैकल्पिक)"), upi, { upi = it.take(80) }, capitalization = KeyboardCapitalization.None)
         Text(L("A new rate applies to days marked from now on.", "नई दर आगे दर्ज होने वाले दिनों पर लगेगी।"), style = AppText.small, color = Site.colors.muted)
     }
